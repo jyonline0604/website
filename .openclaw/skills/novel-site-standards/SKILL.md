@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.205
+version: 2.9.206
 ---
 
 >
@@ -1875,3 +1875,11 @@ rebuild_job "中午簡報 12:55"
 - **判斷提示**：呢類 error 唔係模型能力問題、亦唔會出現在舊版本；重跑或 fallback 都救唔到，必須補 account 綁定。<!-- project: github.com/jyonline0604/website -->
 - **新增事實（升級後閘道連環重啟 → 錯過嘅 job 自動補跑）**：升級會令閘道連環重啟（本次 16:10:13 → 16:19:55 → 16:30:40），期間被中斷嘅 run receipt 會係 interrupted + OPENCLAW_RESTART_ABORT；閘道復原後錯過時段嘅 agentTurn job 會自動補跑（本次 6 個 job 喺 16:10-16:22 補跑），但補跑嘅交付要另外用 delivery queue + 出站 log 核實，唔可以淨睇 status=ok。<!-- project: github.com/jyonline0604/website -->
 - **交付核對補充**：2026.12.3 開始閘道出站記錄由 journald 轉去 ~/.openclaw/logs/openclaw-YYYY-MM-DD.log 檔案（journald 只剩 startup/診斷級別），所以核實 telegram 出站要同時查 delivery_queue_entries（cron-direct-delivery 出站佇列）同檔案 log。<!-- project: github.com/jyonline0604/website -->
+
+---
+
+## 2026-12-05 更新（2）
+- **新增事實（閘道起唔到 ≠ 主機關機；exit 78 會令 systemd 唔重試）**：2026-11-28 16:19 起 state/openclaw.sqlite 損壞（database disk image is malformed），閘道 16:23 以 **exit 78 (CONFIG)** 離開；unit 有 RestartPreventExitStatus=78 → systemd 唔會重試 → 閘道由 11-28 16:23 躺平到 12-05 16:07（期間 host 一直開住、system cron 照跑，但 7 日零 cron job、零 Telegram 交付、零記憶日誌；12-04 主機重開機都一樣起唔到）。<!-- project: github.com/jyonline0604/website -->
+- **判斷口訣**：閘道「唔起」要分開講 **system journald 有活動但 openclaw-gateway unit 冇 log 行**（service 冇跑）同 **system journald 都冇活動**（主機關機）；只睇「systemd 顯示 Failed」會誤判成主機問題。<!-- project: github.com/jyonline0604/website -->
+- **自癒邊界**：systemctl --user restart 對 DB 損壞無效（重啟一樣 exit 78），要靠隔離 + 重建損壞嘅 state DB（升級流程會做，見 openclaw.sqlite.corrupt-YYYYMMDD-HHMMSS 隔離檔）；guardian 嘅重啟自癒只對「閘道無故退出但 DB 正常」有效。<!-- project: github.com/jyonline0604/website -->
+- **交付核對再修正（2026.12.3）**：核實 telegram 出站要以 **Telegram direct session transcript** 為準；delivery_queue_entries 只記 announce/prepared 佇列路徑，用佢計數會誤判零交付。<!-- project: github.com/jyonline0604/website -->

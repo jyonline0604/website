@@ -50,3 +50,8 @@
 - journald 今日 20:34:15 / 20:34:53 / 20:38:32 / 20:39:00 有 4 次 `[provider-error] code=malformed_tool_call_arguments provider=minimax model=MiniMax-M3.1-Flash`（`repairAttempted=true` 仍失敗）→ 嗰幾個 exec 呼叫被拒（"rejected before it ran"），exec 變成 pending/空 output。
 - 結果：`9dc7d6c3` heartbeat-main 20:33:04→20:34:59 同 21:03:04→21:13:04 兩輪 **error**（後者正正 600 秒 = 撞 hard timeout）。
 - **對策**：① provider 出 `malformed_tool_call_arguments` 時唔好原封不動重試同一條大 exec —— 縮細、拆細，或者直接換 provider；② 心跳回合保持「一次 ops-snapshot + 一次核驗 + 出結論」，唔好堆多輪 exec；③ 呢類 error 唔使手動 disable/enable job —— 下一輪 skipped（skipped 唔算 error）就會令 `consecutiveErrors` 自然清零。
+
+## 2026-12-05 新增：閘道起唔到 vs 主機關機、state DB 損壞、交付核對口徑
+- **閘道「唔起」≠ 主機關機**：判斷前先分開講 **system journald 有活動但 openclaw-gateway unit 冇 log 行**（service 冇跑）同 **system journald 都冇活動**（主機關機）。2026-11-28 16:23 → 12-05 16:07 閘道 unit 完全冇起過（host 一直開住、system cron 照跑，但 7 日零 cron job、零 Telegram 交付）→ 根因係 state/openclaw.sqlite 損壞（database disk image is malformed）令閘道每次起都 **exit 78 (CONFIG)**，而 unit 有 RestartPreventExitStatus=78 → systemd 唔會重試。cron-guardian 現已加「service 唔 active 就 systemctl --user restart」＋「state DB integrity_check 診斷」，見 logs/cron-guardian.log。
+- **交付核對口徑（2026.12.3 起）**：核實 telegram 出站以 **Telegram direct session transcript** 為準；delivery_queue_entries 只記 announce/prepared 佇列路徑，用佢計數會誤判零交付。
+- **心跳回合必須短**：深度調查（翻多日 journald、逐欄比對 DB、root cause 追查）留返普通 turn 做；心跳回合只做 ops-snapshot + 一次核驗 + 出結論，唔好堆工具呼叫（2026-12-05 三輪 600 秒 timeout 係自己搞出嚟嘅）。

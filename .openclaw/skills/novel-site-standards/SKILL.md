@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.206
+version: 2.9.207
 ---
 
 >
@@ -1883,3 +1883,11 @@ rebuild_job "中午簡報 12:55"
 - **判斷口訣**：閘道「唔起」要分開講 **system journald 有活動但 openclaw-gateway unit 冇 log 行**（service 冇跑）同 **system journald 都冇活動**（主機關機）；只睇「systemd 顯示 Failed」會誤判成主機問題。<!-- project: github.com/jyonline0604/website -->
 - **自癒邊界**：systemctl --user restart 對 DB 損壞無效（重啟一樣 exit 78），要靠隔離 + 重建損壞嘅 state DB（升級流程會做，見 openclaw.sqlite.corrupt-YYYYMMDD-HHMMSS 隔離檔）；guardian 嘅重啟自癒只對「閘道無故退出但 DB 正常」有效。<!-- project: github.com/jyonline0604/website -->
 - **交付核對再修正（2026.12.3）**：核實 telegram 出站要以 **Telegram direct session transcript** 為準；delivery_queue_entries 只記 announce/prepared 佇列路徑，用佢計數會誤判零交付。<!-- project: github.com/jyonline0604/website -->
+
+---
+
+## 2026-12-05 更新（3）
+- **交付證據口徑再修正（2026.12.3，20:40 實測）**：journald `outbound send ok` 呢個字串喺 2026.12.3 **已經唔存在**（今日 `journalctl --user -u openclaw-gateway` 1067 行入面 grep = 0 命中；閘道出站記錄改咗格式/去咗呢個 token）。舊嘅「零交付三重條件」第三重（journald 冇 outbound send ok）**已失效**，用佢會把正常交付誤判成零交付。<!-- project: github.com/jyonline0604/website -->
+- **現行交付核對口徑（三重）**：① cron receipt `status` + `delivery_attempt_state`（`started`／`completed`）；② `delivery_queue_entries`（status=completed + acknowledgedAt）；③ **Telegram 出站真證據 = Telegram direct session transcript**：`~/.openclaw/agents/main/agent/openclaw-agent.sqlite` → 表 `session_windows`（`session_key='agent:main:telegram:direct:5344443732'`）攞 `session_id` → 表 `session_transcript_fts` 查 `role='assistant'` 嘅出站內容。⚠️ 兩個坑：`session_id` 係 UUID、**唔含** "telegram" 字串，所以唔可以直接 `WHERE session_id LIKE '%telegram%'`（會 0 命中），一定要經 `session_windows` join；FTS `timestamp` 係 **epoch ms**（唔係日期字串），要用 `timestamp >= 1796371200000` 咁樣比。<!-- project: github.com/jyonline0604/website -->
+- **實測驗證（12-05）**：今日 17:55:58 傍晚簡報、17:17:48 7 日空窗根因報告、17:01:31 中午簡報三條出站喺 transcript 內真實存在，同 `delivery_queue_entries` completed+ack @17:55:58 對得上。<!-- project: github.com/jyonline0604/website -->
+- **同步更新**：canonical `docs/heartbeat-checklist.md` 已改寫「判斷交付」一段，並已跑 `scripts/sync_heartbeat_scratch.sh` 同步入 heartbeat job `9dc7d6c3` scratch（9326 bytes，內容一致）。<!-- project: github.com/jyonline0604/website -->

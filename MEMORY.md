@@ -730,3 +730,8 @@ _最後更新：2026-09-06 14:36 HKT（瘦身版 v2：44k→約12k chars；舊�
 - **今日補跑交付實況（delivery_queue_entries 逐條核）**：16:12-16:22 補跑 6 個 agentTurn job，但**只有 2 條真係出站** —— a6db95e0 健康報告（outbound-prepared-v1 completed @16:11:24）、f8b447b6 傍晚簡報（completed @16:15:48）；**27d54b55 早上簡報、23533480 Audio Sync、75d65637 版本檢查、66957fcc 中午簡報（16:22 重跑）receipt 都係 del=started，但完全冇出站佇列 → 內容大概率冇送到 Telegram**。今輪 17:55 傍晚簡報同 f8b447b6 同一條路徑、16:15 已驗通，應可正常送達。<!-- project: github.com/jyonline0604/website -->
 - **心跳 lane 兩個 error 已分別處理**：① 16:12:56 Automation has no recorded inference account（2026.12.3 新限制）→ 而家 job 已有 inferenceBinding（provider minimax / profileId minimax:cn / source auto），16:42 輪已唔再撞呢個錯；② 16:42 輪 error = cron: job execution timed out (last phase: model-call-started)，即撞 600 秒心跳硬 timeout（主會話長回合霸住 lane）→ 16:53 輪 running 正常。<!-- project: github.com/jyonline0604/website -->
 - **兩條待用戶事項已過期**：① OpenClaw 已於今日 15:46-16:30 自動升級到 **2026.12.3 (c690870)** → 唔再需要送 /update；② MiniMax Token Plan 自 12-01 起冇再見 429 → 額度已恢復。<!-- project: github.com/jyonline0604/website -->
+
+## 2026-12-05 17:05 補跑（27d54b55 + 66957fcc）並最終核查<!-- project: github.com/jyonline0604/website -->
+- 17:00 對今日**零出站**嘅 27d54b55 早上簡報同 66957fcc 中午簡報執行 `openclaw cron run` 補跑（enqueue 語意，兩輪 16:59 開始 running），用同一套 delivery_queue_entries 逐條核出站。<!-- project: github.com/jyonline0604/website -->
+- 今日出站總數仍只有 2 條（a6db95e0 健康報告 @16:11:24、f8b447b6 傍晚簡報 @16:15:48）→ 補跑係否真送到 Telegram 以 queue 出站列為準，唔可以只睇 receipt del=started。<!-- project: github.com/jyonline0604/website -->
+- **本日收尾結論**：① 7 日空窗根因 = gateway service 冇跑（已修正記錄）；② OpenClaw 已自動升級 2026.12.3，/update 待辦過期；③ MiniMax 額度 12-01 起冇 429，充值待辦過期；④ 心跳 lane inferenceBinding 已自動記錄（minimax:cn），16:42 輪 timeout 屬長回合霸 lane。<!-- project: github.com/jyonline0604/website -->

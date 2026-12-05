@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.204
+version: 2.9.205
 ---
 
 >
@@ -1866,3 +1866,12 @@ rebuild_job "中午簡報 12:55"
 - **新增事實（主機 poweroff 令 agent cron 錯過原定時段）**：2026-11-25 21:52:42 systemd-logind 主動 poweroff（成部機關機，唔係 gateway 崩潰）→ 23:28:31 重開機、gateway 由 systemd 自動拉起（PID 1489、NRestarts=0、ExecMainStatus=0、stability 無新 crash 檔）→ **22:00 健康報告 job 錯過原定時段**，gateway 復原後 23:30:36 補跑、23:31:24 出站送達（journald outbound send ok messageId 23637）；heartbeat lane 22:13／22:43／23:13 三輪因服務停機而無跑（skipped 唔算 error）。<!-- project: github.com/jyonline0604/website -->
 - **判斷「gateway 空窗」根因嘅正確次序**：① 先睇 system journal 有冇 systemd-logind「The system will power off now!」／poweroff.target → 有就係**主機關機**（人為或 power key，唔係崩潰、唔使查 stability 檔）；② `uptime -s`／`who -b` 睇實際開機時間；③ 先至排除崩潰（stability 檔 + NRestarts + ExecMainStatus + journald shutdown 段）。**見到舊 PID 乾淨 shutdown（completed cleanly）+ 新 PID NRestarts=0，就唔好當成崩潰去深挖**。<!-- project: github.com/jyonline0604/website -->
 - **交付核對補充**：主機關機期間錯過嘅 agentTurn job，復原後 gateway 會**自動補跑**（本次 23:30:36 receipt status=ok / delivery=started → 23:31:24 出站），唔使人手 `openclaw cron run`；但要照常用 receipt `delivery_attempt_state` + journald `outbound send ok` 兩條去核實有冇真送到。<!-- project: github.com/jyonline0604/website -->
+
+
+---
+
+## 2026-12-05 更新
+- **新增事實（升級後 automation 必須有 recorded inference account）**：OpenClaw 由 2026.11.11 升級到 **2026.12.3** 之後，冇綁定 model/account 嘅 automation job 會喺 lane 開跑前被直接拒（durationMs 只有 266），error = Automation has no recorded inference account. Runtime openclaw would run minimax/MiniMax-M3.1-Flash with stored account minimax:cn。官方建議用 openclaw automations edit <jobId> --model <model>@<account> 綁定，或者對合資格嘅 host-managed account 用 openclaw doctor --fix 記錄（唔釘死 model）。<!-- project: github.com/jyonline0604/website -->
+- **判斷提示**：呢類 error 唔係模型能力問題、亦唔會出現在舊版本；重跑或 fallback 都救唔到，必須補 account 綁定。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（升級後閘道連環重啟 → 錯過嘅 job 自動補跑）**：升級會令閘道連環重啟（本次 16:10:13 → 16:19:55 → 16:30:40），期間被中斷嘅 run receipt 會係 interrupted + OPENCLAW_RESTART_ABORT；閘道復原後錯過時段嘅 agentTurn job 會自動補跑（本次 6 個 job 喺 16:10-16:22 補跑），但補跑嘅交付要另外用 delivery queue + 出站 log 核實，唔可以淨睇 status=ok。<!-- project: github.com/jyonline0604/website -->
+- **交付核對補充**：2026.12.3 開始閘道出站記錄由 journald 轉去 ~/.openclaw/logs/openclaw-YYYY-MM-DD.log 檔案（journald 只剩 startup/診斷級別），所以核實 telegram 出站要同時查 delivery_queue_entries（cron-direct-delivery 出站佇列）同檔案 log。<!-- project: github.com/jyonline0604/website -->

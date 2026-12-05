@@ -59,7 +59,32 @@ log "=== cron-guardian 開始 ==="
 CURRENT_JOBS=$(openclaw cron list --json 2>/dev/null)
 if [ -z "$CURRENT_JOBS" ]; then
     log "ERROR: openclaw cron list 失敗（gateway 唔通？）"
-    exit 1
+    # 2026-12-05 新增：閘道 service 停咗 → 守衛自己拉起（自癒層數 1）。
+    # 背景：11-28 16:23 → 12-05 15:34 期間 openclaw-gateway 嘅 systemd user unit 完全冇起過
+    #（unit 有 RestartPreventExitStatus=78 → 閘道一旦以 exit 78 離開，systemd 唔會重啟佢），
+    # 結果 7 日內所有 agent cron job 全部停擺、零 Telegram 交付、零記憶日誌。
+    # system crontab 本身一直行得到（本次空窗就係靠 guardian 09:30 發現 job 缺失），
+    # 所以補返呢層：service 唔 active 就 systemctl --user restart，再重試一次。
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+    if command -v systemctl >/dev/null 2>&1 && ! systemctl --user is-active --quiet openclaw-gateway 2>/dev/null; then
+        log "⚠️ 閘道 service 唔喺 active → 嘗試 systemctl --user restart openclaw-gateway"
+        systemctl --user restart openclaw-gateway >/dev/null 2>&1 || log "❌ 閘道 restart 失敗"
+        for _i in 1 2 3 4 5 6 7 8 9 10; do
+            sleep 6
+            systemctl --user is-active --quiet openclaw-gateway 2>/dev/null && break
+        done
+        if systemctl --user is-active --quiet openclaw-gateway 2>/dev/null; then
+            log "✅ 閘道已重新拉起，等 25 秒後重試 cron list"
+            sleep 25
+            CURRENT_JOBS=$(openclaw cron list --json 2>/dev/null)
+        fi
+    fi
+    if [ -z "$CURRENT_JOBS" ]; then
+        log "ERROR: 閘道重試後仍然連唔到，無法修復 cron job（閘道本身可能有問題，需人手介入）"
+        exit 1
+    fi
+    log "✅ 閘道恢復，成功取得 cron job 清單，繼續巡檢"
 fi
 
 # 檢查函數：job 名稱存在 + enabled

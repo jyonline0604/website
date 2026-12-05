@@ -82,6 +82,23 @@ if [ -z "$CURRENT_JOBS" ]; then
     fi
     if [ -z "$CURRENT_JOBS" ]; then
         log "ERROR: 閘道重試後仍然連唔到，無法修復 cron job（閘道本身可能有問題，需人手介入）"
+        # 2026-12-05 新增：診斷 state DB 完整性（11-28→12-05 嘅 7 日停擺就係 DB 損壞造成）。
+        # 只讀檢查，唔會動 DB；只係令 log 講清楚下一步點做。
+        _DB="/home/openclaw/.openclaw/state/openclaw.sqlite"
+        if [ -f "$_DB" ]; then
+            _IC=$(python3 -c "
+import sqlite3
+try:
+    con=sqlite3.connect('file:$_DB?mode=ro', uri=True)
+    print(con.execute('PRAGMA integrity_check').fetchone()[0])
+except Exception as e:
+    print('ERR:'+str(e)[:80])
+" 2>/dev/null)
+            case "$_IC" in
+                ok) log "ℹ️ state DB integrity_check = ok（唔係 DB 問題，係閘道本身起唔到，需人手睇 journald）" ;;
+                *) log "❌ state DB 損壞（integrity_check=$_IC）→ 閘道每次起都會 exit 78；需要人手隔離重建：mv $_DB $_DB.corrupt-\$(date +%Y%m%d-%H%M%S) 後再 systemctl --user restart openclaw-gateway" ;;
+            esac
+        fi
         exit 1
     fi
     log "✅ 閘道恢復，成功取得 cron job 清單，繼續巡檢"

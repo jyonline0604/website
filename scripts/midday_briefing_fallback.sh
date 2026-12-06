@@ -22,7 +22,14 @@ echo '🖥 系統：'
 echo "  磁碟 $(df -h / | awk 'NR==2{print $5}') ｜ 記憶體可用 $(free -m | awk '/^Mem:/{print $7}')M ｜ uptime $(uptime -p)"
 echo
 echo '⏰ 今日排程（OpenClaw cron）：'
-openclaw cron list 2>/dev/null | grep -E '早上簡報|中午簡報|傍晚簡報|每日健康報告|Audio Sync|Version Check|Memory Dreaming|Heartbeat' | cut -c1-150 | head -10
+# 2026-12-06 修正：原本用 openclaw cron list（表格模式）再 cut -c1-150 截斷 →
+# 每行仍然係 150 字嘅原始表格殘渣，user Telegram 收到一屏亂碼式欄位。
+# 改用 briefing_collect.sh 嘅解析後摘要（cron 一行一 job、可讀、< 3KB）。
+if [ -f scripts/briefing_collect.sh ]; then
+  bash scripts/briefing_collect.sh 2>/dev/null | sed -n '/=== Cron/,/=== System cron/p' | grep -v '^=== ' | grep -v '^$'
+else
+  openclaw cron list 2>/dev/null | grep -E '早上簡報|中午簡報|傍晚簡報|每日健康報告|Audio Sync|Version Check' | cut -c1-110 | head -8
+fi
 echo
 echo '📦 Dropbox（Volume 5/6/7；Volume 4 已退役唔准執行）：'
 for v in 5 6 7; do

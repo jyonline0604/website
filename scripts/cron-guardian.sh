@@ -36,7 +36,7 @@ FALLBACKS="openrouter/nvidia/nemotron-3-ultra-550b-a55b:free@openrouter:default,
 # 模型會跟住呼叫 send 工具；如果 toolsAllow 冇 send，就會出現「⚠️ Send blocked」→
 # 整個 agent run 判定失敗（2026-11-17 12:55 中午簡報就係咁：errs=1、delivery=not-delivered、
 # 12:55 完全冇送出）。cron add 唔帶 --tools 會得返 n=1 嘅預設清單，所以每個 agentTurn 分支都要顯式帶 --tools。
-TOOLS="read,edit,write,apply_patch,exec,process,cron,image_generate,music_generate,video_generate,get_goal,create_goal,update_goal,skill_workshop,update_plan,sessions_list,sessions_history,sessions_send,sessions_spawn,sessions_yield,subagents,session_status,web_search,web_fetch,view_image,memory_search,memory_get,send,message"
+TOOLS="read,edit,write,exec,process,cron,image_generate,music_generate,video_generate,get_goal,create_goal,update_goal,skill_workshop,update_plan,sessions_list,sessions_history,sessions_send,sessions_spawn,sessions_yield,subagents,session_status,web_search,web_fetch,view_image,memory_search,memory_get,send,message"
 
 mkdir -p "$WORKSPACE/logs"
 
@@ -128,7 +128,7 @@ rebuild_job() {
     case "$name" in
         "早上簡報 08:15")
             openclaw cron add --name "早上簡報 08:15" --cron "15 8 * * *" --tz "Asia/Hong_Kong" \
-                --description "model: openrouter free primary + 3 層同 provider fallback（2026-11-13 由 minimax 改 OpenRouter；2026-11-14 修 description 過時：實際已非 minimax primary）" \
+                --description "model: openrouter free primary + 3 層同 provider fallback（2026-12-06 改用 scripts/briefing_collect.sh，禁止貼 raw JSON；移除 apply_patch）" \
                 --agent main --session isolated --announce --channel telegram --to "$TELEGRAM_TO" \
                 --fallbacks "$FALLBACKS" \ \
                 --model "openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free@openrouter:default" \
@@ -138,10 +138,20 @@ rebuild_job() {
 【早上簡報 08:15】
 
 📰 天氣/交通 digest（必須包含）：先用 1 次 exec 執行
-`python3 /home/openclaw/.openclaw/workspace/scripts/generate-briefing-full-v5.py\`
+`python3 /home/openclaw/.openclaw/workspace/scripts/generate-briefing-full-v5.py`
 （約 6 秒，stdout 就係完整「📰 香港簡報」digest），將輸出原樣貼喺報告**最前面**
 （【天氣】【天氣警告】【預報】【展望】【特別交通消息】【港鐵列車到站】【娛樂】【科技】【財經】）。
 若加埋下面內容會超過 3600 字，digest 只保留【天氣】【天氣警告】【預報】【特別交通消息】【港鐵列車到站】五段。
+
+📋 執行步驟（**只做 1-2 次 exec**，所有外部指令加 `timeout 20` 保護）：
+1. 一次 exec 執行 `bash scripts/briefing_collect.sh` → stdout 係**已解析好嘅可讀摘要**
+   （網站 HTTP／磁碟／記憶體／uptime／cron 一行一 job 摘要／system cron 行數／
+   Dropbox V5/V6/V7 最後批次／三倉 git／線上 vs 本地章節數）。約 8 秒，輸出 < 3KB。
+2. 從上面輸出整理成報告 —— **只准寫可讀文字，唔准貼任何 raw 輸出**（見下面禁令）。
+3. 如需額外細節，最多再讀 1-2 個檔案。
+4. 檢查 Dropbox state：.dropbox-sync/volume5_state.json、volume6_state.json、volume7_state.json vs assets/chapters-data.json 章節數。分歧 → 自動修復並 git commit。
+5. 有 consecutiveErrors>0 → 報告根因；可用 openclaw cron edit 調整（timeout-seconds 或精簡 message）。
+6. git 未推送 commit → 自動 git push。
 
 按以下順序執行並報告：
 
@@ -152,28 +162,42 @@ rebuild_job() {
 5. 已知問題追蹤
 
 ⚠️ 自動修復：檢測到 state 分歧、cron 異常、缺失檔案等問題時，直接修復，不需等人類指示。
-
-⚠️ 重要規則（防止誤判失敗）：
-- 檢查 cron 狀態必須用 exec 執行「openclaw cron list --json」或「crontab -l」，**唔好用 cron tool**（isolated session 有 scoping，只顯示自己，會誤判其他 jobs 消失）
-- 記憶備份 08:00/20:00、Volume 5 Dropbox 11:00、財經 09/15/21 都係 **system cron（crontab -l）**，唔會出現喺 OpenClaw cron list——見到佢哋喺 crontab 就係正常
-- 2026-11-01 起 system cron 簡報（send-briefing.sh）已退休，天氣 digest 併入本簡報；**唔好再報告「雙軌簡報」問題**
 - 若其他 cron 顯示 error，只須在報告中列出，**絕不可因此令本簡報標記為失敗**
 - 本簡報無論如何都必須完整輸出報告並完成送達
 
 📊 報告末尾強制輸出評估：
 [LOOP_STATUS: OK|WARN|FAIL]
+[LOOP_DAILY: 簡報✅/⚠️, 網站✅/⚠️, Dropbox✅/⚠️, 系統✅/⚠️]
 - OK = 全部正常
 - WARN = 有非嚴重問題（例如其他 cron 有 error，但本簡報仍正常送達）
 - FAIL = 僅當網站掛掉、磁碟快滿等嚴重問題
-⚠️ 執行方式（2026-11-11 修正）：code mode 入面只有直接注入嘅全域，exec 要寫 exec({command: ...})
-或用 shell 腳本；**唔好寫 tools.exec(...)**（會 ReferenceError，令成個 run 白撞到 LLM idle timeout）。
-檢查 cron 狀態用 exec 執行 openclaw cron list --json。
+
+🚫 **絕對唔可以貼 raw 輸出落報告（2026-12-06 修正）**
+2026-12-06 17:55 傍晚簡報出咗事：agent 跑完 `openclaw cron list --json` 之後冇解析，
+就直接將 **39KB / 771 行 raw JSON** 原文貼咗入報告 → 用戶 Telegram 收到一屏 JSON。
+**規則**：報告只准包含你自己整理嘅可讀文字。
+- ❌ 唔准貼 `openclaw cron list --json` / `crontab -l` / 任何指令嘅原始輸出
+- ❌ 報告入面唔准出現 `{`、`"jobs"`、`"id"`、任何 JSON 片段
+- ✅ cron 狀態只可以寫成一行一句，例如「中午簡報 12:55 — 55 12 * * * — errs=1 ⚠️」
+**正確做法**：用 `scripts/briefing_collect.sh`（已內建解析），輸出 < 3KB、全部係可讀摘要。
+
+⚠️ 檢查 cron 狀態必須用 exec 執行 `openclaw cron list --json` 或 `crontab -l`，**絕對唔好用 cron tool**（isolated session 有 scoping，會誤判其他 jobs 消失）。
+⚠️ 以下係 system cron（crontab -l），唔會出現喺 OpenClaw cron list：記憶備份 08:00/20:00、Volume 5/6 Dropbox 11:00、Volume 7 11:30、財經 10:00/16:00、AQHI 10:00/16:00、新聞備份 10:10/16:10、cron-guardian 09:30/21:30、Dropbox token 續期每 3 小時、OpenClaw 版本檢查 11:00、自動記憶 23:00 —— 見到佢哋喺 crontab 就係正常，**唔係消失**！
+- 2026-11-01 起 system cron 簡報（send-briefing.sh）已退役，天氣 digest 併入早上/傍晚簡報；**唔好再報告「雙軌簡報」問題**
+
+⚠️ 執行方式（2026-11-11 修正）：code mode 入面只有直接注入嘅全域，exec 要寫 exec({command: ...}) 或用 shell 腳本；**唔好寫 tools.exec(...)**（會 ReferenceError，令成個 run 白撞到 LLM idle timeout）。
+⚠️ 收集資料嗰條 exec **唔好用嵌套引號**（`python3 -c '...'` 內含雙引號會 syntax error）：改用 heredoc `python3 - <<'PY' ... PY`，或直接行 `bash scripts/briefing_collect.sh`。
+
+🚫 **交付禁令（2026-11-26 修正）**：最終回覆**唔准**係 `NO_REPLY`／`HEARTBEAT_OK`／空白／只有狀態字串。
+runtime 會把呢啲當成「silent」直接 suppress 派送：cron 顯示 status=ok、errs=0，但用戶完全收唔到簡報。
+即使全部項目正常、冇需要用戶動作，都**必須**輸出完整報告正文（最少一行 `[LOOP_STATUS: OK|WARN|FAIL]` + 摘要）。
+heartbeat 嘅 `HEARTBEAT_OK` 慣例**唔適用**喺簡報 job —— 簡報就係要交貨。
 EOF
 )" 2>>"$LOG" && log "✅ 早上簡報已重建" || log "❌ 早上簡報重建失敗"
             ;;
         "中午簡報 12:55")
             openclaw cron add --name "中午簡報 12:55" --cron "55 12 * * *" --tz "Asia/Hong_Kong" \
-                --description "model: openrouter free primary + 3 層同 provider fallback（2026-11-13 provider 單一化；timeout 3600s 為 2026-10-22 修 12:55 超時）" \
+                --description "model: openrouter free primary + 3 層同 provider fallback（2026-12-06 改用 scripts/briefing_collect.sh，禁止貼 raw JSON；移除 apply_patch）" \
                 --agent main --session isolated --announce --channel telegram --to "$TELEGRAM_TO" \
                 --fallbacks "$FALLBACKS" \ \
                 --model "openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free@openrouter:default" \
@@ -182,38 +206,63 @@ EOF
                 --message "$(cat <<'EOF'
 【中午簡報 12:55】
 
-⚠️ 執行效率規則（因 2026-10-22 12:55 曾超時 20 分鐘）：全程**只做 1-2 次 exec**（用一條 bash 指令一次過收集所有資料），之後最多只准再讀 1-2 個細節。唔准逐項分開 call 工具。所有外部指令加 timeout 20 保護。
+📰 天氣/交通 digest（必須包含）：先用 1 次 exec 執行
+`python3 /home/openclaw/.openclaw/workspace/scripts/generate-briefing-full-v5.py`
+（約 6 秒，stdout 就係完整「📰 香港簡報」digest），將輸出原樣貼喺報告**最前面**
+（【天氣】【天氣警告】【預報】【展望】【特別交通消息】【港鐵列車到站】【娛樂】【科技】【財經】）。
+若加埋下面內容會超過 3600 字，digest 只保留【天氣】【天氣警告】【預報】【特別交通消息】【港鐵列車到站】五段。
 
-📋 執行步驟：
-1. 一次 exec 收集：
-   - curl -s -o /dev/null -w "%{http_code}" -m 15 https://kofhk.com
-   - openclaw cron list --json（用 --timeout 15000 或直接解析 state）
-   - crontab -l
-   - tail 各同步 log（dropbox-volume5-sync.log、dropbox-volume6-sync.log、dropbox-volume7-sync.log）
-   - df -h /; free -h; uptime; ps -eo pid,pcpu,pmem,etime,comm --sort=-pmem | head -8
-2. 從上面輸出整理報告（唔需要再讀檔案）。
-3. 檢查 Dropbox state：.dropbox-sync/volume5_state.json、volume6_state.json、volume7_state.json vs assets/chapters-data.json 章節數。分歧 → 自動修復並 git commit。⚠️ 檢查線上章節數一定要加 cache-buster：curl -s "https://kofhk.com/assets/chapters-data.json?v=$(date +%s)"（無 cache-buster 會攞到 Cloudflare 舊快取，落後 6 章，會誤判為分歧）
-4. 有 consecutiveErrors>0 → 報告根因；可用 openclaw cron edit 調整（timeout-seconds 或精簡 message）。
-5. git 未推送 commit → 自動 git push。
+📋 執行步驟（**只做 1-2 次 exec**，所有外部指令加 `timeout 20` 保護）：
+1. 一次 exec 執行 `bash scripts/briefing_collect.sh` → stdout 係**已解析好嘅可讀摘要**
+   （網站 HTTP／磁碟／記憶體／uptime／cron 一行一 job 摘要／system cron 行數／
+   Dropbox V5/V6/V7 最後批次／三倉 git／線上 vs 本地章節數）。約 8 秒，輸出 < 3KB。
+2. 從上面輸出整理成報告 —— **只准寫可讀文字，唔准貼任何 raw 輸出**（見下面禁令）。
+3. 如需額外細節，最多再讀 1-2 個檔案。
+4. 檢查 Dropbox state：.dropbox-sync/volume5_state.json、volume6_state.json、volume7_state.json vs assets/chapters-data.json 章節數。分歧 → 自動修復並 git commit。
+5. 有 consecutiveErrors>0 → 報告根因；可用 openclaw cron edit 調整（timeout-seconds 或精簡 message）。
+6. git 未推送 commit → 自動 git push。
 
-⚠️ 檢查 cron job 時請使用正確的名字「早上簡報 08:15」，不要使用 08:00！
-⚠️ 檢查 cron 狀態必須用 exec 執行「openclaw cron list --json」或「crontab -l」，**絕對唔好用 cron tool**（isolated session 有 scoping，只顯示自己 agent 嘅 job，會誤判其他 jobs 消失！）
-⚠️ 以下任務係 **system cron（crontab -l）**，唔會出現喺 OpenClaw cron list：記憶備份 08:00/20:00、Volume 5/6 Dropbox 11:00、Volume 7 11:30、財經 10:00/16:00、AQHI 10:00/16:00、新聞備份 10:10/16:10、cron-guardian 09:30/21:30、Dropbox token 續期每 3 小時、OpenClaw 版本檢查 11:00、自動記憶 23:00 —— 見到佢哋喺 crontab 就係正常，**唔係消失**！
-- 2026-11-01 起 system cron 簡報（send-briefing.sh）已退休，天氣 digest 併入早上/傍晚簡報；**唔好再報告「雙軌簡報」問題**
+報告內容：
+1. 網站狀態（HTTP）
+2. 系統健康（磁碟／記憶體／uptime）
+3. 今日 OpenClaw cron 排程一覽（**一行一句，唔准貼 JSON**）
+4. Dropbox V5/V6/7 最後批次（V4 已退役，唔准執行）
+5. 三倉 git 狀態
+6. 已知問題
 
 📊 報告末尾強制輸出評估：
 [LOOP_STATUS: OK|WARN|FAIL]
+[LOOP_DAILY: 簡報✅/⚠️, 網站✅/⚠️, Dropbox✅/⚠️, 系統✅/⚠️]
+- OK = 全部正常
+- WARN = 有非嚴重問題（例如其他 cron 有 error，但本簡報仍正常送達）
+- FAIL = 僅當網站掛掉、磁碟快滿等嚴重問題
 
-⚠️ 交付規則（2026-11-19 修正）：最終回覆**必須有實質內容**（最少一行 `[LOOP_STATUS: OK|WARN|FAIL]` + 報告摘要），**唔可以空字串**——空回覆 = announce 冇嘢可送 = 零交付但唔報錯（2026-11-19 12:55 就係咁：status=ok、errs=0、但 journald 冇 outbound send ok）。收集資料嗰條 exec 指令**唔好用嵌套引號**（`python3 -c '...'` 內含雙引號會 syntax error）：改用 heredoc `python3 - <<'PY' ... PY`，或直接行 `bash scripts/ops-snapshot.sh`。
-⚠️ 執行方式（2026-11-11 修正）：code mode 入面只有直接注入嘅全域，exec 要寫 exec({command: ...})
-或用 shell 腳本；**唔好寫 tools.exec(...)**（會 ReferenceError，令成個 run 白撞到 LLM idle timeout）。
-檢查 cron 狀態用 exec 執行 openclaw cron list --json。
+🚫 **絕對唔可以貼 raw 輸出落報告（2026-12-06 修正）**
+2026-12-06 17:55 傍晚簡報出咗事：agent 跑完 `openclaw cron list --json` 之後冇解析，
+就直接將 **39KB / 771 行 raw JSON** 原文貼咗入報告 → 用戶 Telegram 收到一屏 JSON。
+**規則**：報告只准包含你自己整理嘅可讀文字。
+- ❌ 唔准貼 `openclaw cron list --json` / `crontab -l` / 任何指令嘅原始輸出
+- ❌ 報告入面唔准出現 `{`、`"jobs"`、`"id"`、任何 JSON 片段
+- ✅ cron 狀態只可以寫成一行一句，例如「中午簡報 12:55 — 55 12 * * * — errs=1 ⚠️」
+**正確做法**：用 `scripts/briefing_collect.sh`（已內建解析），輸出 < 3KB、全部係可讀摘要。
+
+⚠️ 檢查 cron 狀態必須用 exec 執行 `openclaw cron list --json` 或 `crontab -l`，**絕對唔好用 cron tool**（isolated session 有 scoping，會誤判其他 jobs 消失）。
+⚠️ 以下係 system cron（crontab -l），唔會出現喺 OpenClaw cron list：記憶備份 08:00/20:00、Volume 5/6 Dropbox 11:00、Volume 7 11:30、財經 10:00/16:00、AQHI 10:00/16:00、新聞備份 10:10/16:10、cron-guardian 09:30/21:30、Dropbox token 續期每 3 小時、OpenClaw 版本檢查 11:00、自動記憶 23:00 —— 見到佢哋喺 crontab 就係正常，**唔係消失**！
+- 2026-11-01 起 system cron 簡報（send-briefing.sh）已退役，天氣 digest 併入早上/傍晚簡報；**唔好再報告「雙軌簡報」問題**
+
+⚠️ 執行方式（2026-11-11 修正）：code mode 入面只有直接注入嘅全域，exec 要寫 exec({command: ...}) 或用 shell 腳本；**唔好寫 tools.exec(...)**（會 ReferenceError，令成個 run 白撞到 LLM idle timeout）。
+⚠️ 收集資料嗰條 exec **唔好用嵌套引號**（`python3 -c '...'` 內含雙引號會 syntax error）：改用 heredoc `python3 - <<'PY' ... PY`，或直接行 `bash scripts/briefing_collect.sh`。
+
+🚫 **交付禁令（2026-11-26 修正）**：最終回覆**唔准**係 `NO_REPLY`／`HEARTBEAT_OK`／空白／只有狀態字串。
+runtime 會把呢啲當成「silent」直接 suppress 派送：cron 顯示 status=ok、errs=0，但用戶完全收唔到簡報。
+即使全部項目正常、冇需要用戶動作，都**必須**輸出完整報告正文（最少一行 `[LOOP_STATUS: OK|WARN|FAIL]` + 摘要）。
+heartbeat 嘅 `HEARTBEAT_OK` 慣例**唔適用**喺簡報 job —— 簡報就係要交貨。
 EOF
 )" 2>>"$LOG" && log "✅ 中午簡報已重建" || log "❌ 中午簡報重建失敗"
             ;;
         "傍晚簡報 17:55 — 日結")
             openclaw cron add --name "傍晚簡報 17:55 — 日結" --cron "55 17 * * *" --tz "Asia/Hong_Kong" \
-                --description "model: openrouter free primary + 3 層同 provider fallback（2026-11-13 provider 單一化）" \
+                --description "model: openrouter free primary + 3 層同 provider fallback（2026-12-06 改用 scripts/briefing_collect.sh，禁止貼 raw JSON；移除 apply_patch）" \
                 --agent main --session isolated --announce --channel telegram --to "$TELEGRAM_TO" \
                 --fallbacks "$FALLBACKS" \ \
                 --model "openrouter/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free@openrouter:default" \
@@ -222,36 +271,57 @@ EOF
                 --message "$(cat <<'EOF'
 【傍晚簡報 17:55 — 日結】
 
-⚠️ 執行效率規則（因之前 5 次超時）：全程**只做 2 次 exec**（1 次跑天氣 digest 腳本 + 1 次用一個 bash 指令一次過收集所有系統資料），之後最多只准再讀 1-2 個細節。唔准逐項分開 call 工具。所有外部指令加 timeout 20 保護。
-
 📰 天氣/交通 digest（必須包含）：先用 1 次 exec 執行
-`python3 /home/openclaw/.openclaw/workspace/scripts/generate-briefing-full-v5.py\`
+`python3 /home/openclaw/.openclaw/workspace/scripts/generate-briefing-full-v5.py`
 （約 6 秒，stdout 就係完整「📰 香港簡報」digest），將輸出原樣貼喺報告**最前面**
 （【天氣】【天氣警告】【預報】【展望】【特別交通消息】【港鐵列車到站】【娛樂】【科技】【財經】）。
 若加埋下面內容會超過 3600 字，digest 只保留【天氣】【天氣警告】【預報】【特別交通消息】【港鐵列車到站】五段。
 
-📋 執行步驟：
-1. 一次 exec 收集：
-   - curl -s -o /dev/null -w "%{http_code}" -m 15 https://kofhk.com
-   - openclaw cron list --json（用 --timeout 15000 或直接解析 state）
-   - crontab -l
-   - tail 各同步 log（dropbox-volume5-sync.log、dropbox-volume6-sync.log、dropbox-volume7-sync.log）
-   - df -h /; free -h; uptime
-2. 從上面輸出整理報告（唔需要再讀檔案）。
-3. 檢查 Dropbox state：.dropbox-sync/volume5_state.json、volume6_state.json、volume7_state.json vs assets/chapters-data.json 章節數。分歧 → 自動修復並 git commit。⚠️ 檢查線上章節數一定要加 cache-buster：curl -s "https://kofhk.com/assets/chapters-data.json?v=$(date +%s)"（無 cache-buster 會攞到 Cloudflare 舊快取，落後 6 章，會誤判為分歧）
-4. 有 consecutiveErrors>0 → 報告根因；可用 openclaw cron edit 調整（timeout-seconds 0 或精簡 message）。
-5. git 未推送 commit → 自動 git push。
+📋 執行步驟（**只做 1-2 次 exec**，所有外部指令加 `timeout 20` 保護）：
+1. 一次 exec 執行 `bash scripts/briefing_collect.sh` → stdout 係**已解析好嘅可讀摘要**
+   （網站 HTTP／磁碟／記憶體／uptime／cron 一行一 job 摘要／system cron 行數／
+   Dropbox V5/V6/V7 最後批次／三倉 git／線上 vs 本地章節數）。約 8 秒，輸出 < 3KB。
+2. 從上面輸出整理成報告 —— **只准寫可讀文字，唔准貼任何 raw 輸出**（見下面禁令）。
+3. 如需額外細節，最多再讀 1-2 個檔案。
+4. 檢查 Dropbox state：.dropbox-sync/volume5_state.json、volume6_state.json、volume7_state.json vs assets/chapters-data.json 章節數。分歧 → 自動修復並 git commit。
+5. 有 consecutiveErrors>0 → 報告根因；可用 openclaw cron edit 調整（timeout-seconds 或精簡 message）。
+6. git 未推送 commit → 自動 git push。
 
-⚠️ 檢查 cron 狀態必須用 exec 執行「openclaw cron list --json」或「crontab -l」，**絕對唔好用 cron tool**（isolated session 有 scoping）。
-⚠️ 以下係 system cron（crontab -l），唔會出現喺 openclaw cron list：記憶備份 08:00/20:00、Volume 5/6 Dropbox 11:00、Volume 7 11:30、財經 10/16、AQHI 10/16、token 續期、新聞備份 10:10/16:10、guardian 09:30/21:30、版本檢查 11:00、自動記憶 23:00 —— 見到即正常，唔係消失。
-- 2026-11-01 起 system cron 簡報（send-briefing.sh）已退休，天氣 digest 併入本簡報；**唔好再報告「雙軌簡報」問題**
+報告內容（**日結**，重點係今日做咗咩、仲有咩問題）：
+1. 今日總結：今日完成嘅更新（章節／新聞／市場數據／CI 狀態）
+2. 網站狀態（HTTP）
+3. 系統健康（磁碟／記憶體／uptime）
+4. Dropbox V5/V6/7 今日批次
+5. 三倉 git 狀態
+6. 今日已知問題 + 明日待辦
 
-📊 結尾輸出：
+📊 報告末尾強制輸出評估：
 [LOOP_STATUS: OK|WARN|FAIL]
-[LOOP_DAILY: 簡報✅/⚠️, Dropbox✅/⚠️, 網站✅/⚠️, 系統✅/⚠️]
-⚠️ 執行方式（2026-11-11 修正）：code mode 入面只有直接注入嘅全域，exec 要寫 exec({command: ...})
-或用 shell 腳本；**唔好寫 tools.exec(...)**（會 ReferenceError，令成個 run 白撞到 LLM idle timeout）。
-檢查 cron 狀態用 exec 執行 openclaw cron list --json。
+[LOOP_DAILY: 簡報✅/⚠️, 網站✅/⚠️, Dropbox✅/⚠️, 系統✅/⚠️]
+- OK = 全部正常
+- WARN = 有非嚴重問題（例如其他 cron 有 error，但本簡報仍正常送達）
+- FAIL = 僅當網站掛掉、磁碟快滿等嚴重問題
+
+🚫 **絕對唔可以貼 raw 輸出落報告（2026-12-06 修正）**
+2026-12-06 17:55 傍晚簡報出咗事：agent 跑完 `openclaw cron list --json` 之後冇解析，
+就直接將 **39KB / 771 行 raw JSON** 原文貼咗入報告 → 用戶 Telegram 收到一屏 JSON。
+**規則**：報告只准包含你自己整理嘅可讀文字。
+- ❌ 唔准貼 `openclaw cron list --json` / `crontab -l` / 任何指令嘅原始輸出
+- ❌ 報告入面唔准出現 `{`、`"jobs"`、`"id"`、任何 JSON 片段
+- ✅ cron 狀態只可以寫成一行一句，例如「中午簡報 12:55 — 55 12 * * * — errs=1 ⚠️」
+**正確做法**：用 `scripts/briefing_collect.sh`（已內建解析），輸出 < 3KB、全部係可讀摘要。
+
+⚠️ 檢查 cron 狀態必須用 exec 執行 `openclaw cron list --json` 或 `crontab -l`，**絕對唔好用 cron tool**（isolated session 有 scoping，會誤判其他 jobs 消失）。
+⚠️ 以下係 system cron（crontab -l），唔會出現喺 OpenClaw cron list：記憶備份 08:00/20:00、Volume 5/6 Dropbox 11:00、Volume 7 11:30、財經 10:00/16:00、AQHI 10:00/16:00、新聞備份 10:10/16:10、cron-guardian 09:30/21:30、Dropbox token 續期每 3 小時、OpenClaw 版本檢查 11:00、自動記憶 23:00 —— 見到佢哋喺 crontab 就係正常，**唔係消失**！
+- 2026-11-01 起 system cron 簡報（send-briefing.sh）已退役，天氣 digest 併入早上/傍晚簡報；**唔好再報告「雙軌簡報」問題**
+
+⚠️ 執行方式（2026-11-11 修正）：code mode 入面只有直接注入嘅全域，exec 要寫 exec({command: ...}) 或用 shell 腳本；**唔好寫 tools.exec(...)**（會 ReferenceError，令成個 run 白撞到 LLM idle timeout）。
+⚠️ 收集資料嗰條 exec **唔好用嵌套引號**（`python3 -c '...'` 內含雙引號會 syntax error）：改用 heredoc `python3 - <<'PY' ... PY`，或直接行 `bash scripts/briefing_collect.sh`。
+
+🚫 **交付禁令（2026-11-26 修正）**：最終回覆**唔准**係 `NO_REPLY`／`HEARTBEAT_OK`／空白／只有狀態字串。
+runtime 會把呢啲當成「silent」直接 suppress 派送：cron 顯示 status=ok、errs=0，但用戶完全收唔到簡報。
+即使全部項目正常、冇需要用戶動作，都**必須**輸出完整報告正文（最少一行 `[LOOP_STATUS: OK|WARN|FAIL]` + 摘要）。
+heartbeat 嘅 `HEARTBEAT_OK` 慣例**唔適用**喺簡報 job —— 簡報就係要交貨。
 EOF
 )" 2>>"$LOG" && log "✅ 傍晚簡報已重建" || log "❌ 傍晚簡報重建失敗"
             ;;

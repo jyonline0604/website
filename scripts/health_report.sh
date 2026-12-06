@@ -156,11 +156,13 @@ PYMTV
 mtv_http=${MTV_INFO%%|*}; mtv_rest=${MTV_INFO#*|}
 mtv_days=${mtv_rest%%|*}; mtv_sync=${mtv_rest##*|}
 
-# --- GitHub Actions 失敗巡檢（2026-12-06 新增）---
+# --- GitHub Actions 巡檢（2026-12-06 新增）---
 # 之前 update-data 連續 4 次紅（run #441~#444）完全冇人發現，因為每日健康報告
-# 淨係檢查本地 cron，唔檢查 GitHub Actions。呢度加：近 24 小时内有邊啲 workflow 失敗。
+# 淨係檢查本地 cron，唔檢查 GitHub Actions。呢度加：每個 workflow **最新一次** run 嘅結果。
+# 用「最新一次」而唔係「近 24h 有冇失敗」：前者反映**當前狀態** —— 修好之後自動轉綠；
+# 後者會喺修好後仍然報舊失敗（誤報），令人以為仲未修好。
 GHA_INFO=$(python3 - "$WS" <<'PYGHA' 2>/dev/null
-import json, os, subprocess, sys, time, urllib.request, urllib.error
+import json, subprocess, sys, urllib.request
 WS = sys.argv[1]
 out = "0||"
 try:
@@ -170,33 +172,46 @@ try:
     tok = "github_pat_" + tok
     if not tok:
         raise SystemExit(0)
-    rq = urllib.request.Request(
-        "https://api.github.com/repos/jyonline0604/website/actions/runs?status=failure&per_page=15")
-    rq.add_header("Authorization", "Basic " + __import__("base64").b64encode(
-        (tok + ":x-access-token").encode()).decode())
-    rq.add_header("Accept", "application/vnd.github+json")
-    with urllib.request.urlopen(rq, timeout=25) as rr:
-        runs = json.loads(rr.read().decode("utf-8", "replace")).get("workflow_runs", [])
-    now = time.time()
+    auth = "Basic " + __import__("base64").b64encode((tok + ":x-access-token").encode()).decode()
+    def api(path):
+        rq = urllib.request.Request("https://api.github.com" + path)
+        rq.add_header("Authorization", auth)
+        rq.add_header("Accept", "application/vnd.github+json")
+        with urllib.request.urlopen(rq, timeout=25) as rr:
+            return json.loads(rr.read().decode("utf-8", "replace"))
+    wfs = api("/repos/jyonline0604/website/actions/workflows?per_page=20").get("workflows", [])
     bad = []
-    for r in runs:
-        if r.get("conclusion") != "failure":
+    for w in wfs:
+        wid = w.get("id")
+        if not wid:
             continue
         try:
-            created = time.mktime(time.strptime(r["created_at"], "%Y-%m-%dT%H:%M:%SZ"))
+            runs = api("/repos/jyonline0604/website/actions/workflows/%s/runs?per_page=1" % wid).get("workflow_runs", [])
         except Exception:
             continue
-        if now - created > 86400:
+        if not runs:
             continue
-        bad.append("#%s %s" % (r.get("run_number"), r.get("name", "")[:22]))
+        r = runs[0]
+        # 仲喺度跑 → 唔算失敗（會自動有結論）
+        if r.get("status") != "completed":
+            continue
+        if r.get("conclusion") == "failure":
+            bad.append("#%s %s" % (r.get("run_number"), w.get("name", "")[:20]))
     out = "%d|%s" % (len(bad), ", ".join(bad[:4]))
 except Exception:
-    pass
+    # 查詢本身失敗 → 唔可以當「冇失敗」報綠，要如實報「查唔到」
+    out = "ERR|查詢 GitHub Actions 失敗"
 print(out)
 PYGHA
 )
 gha_bad=${GHA_INFO%%|*}; gha_list=${GHA_INFO#*|}
-gha=OK; if [ "$gha_bad" -gt 0 ] 2>/dev/null; then gha=WARN; fi
+gha=OK
+if [ "$gha_bad" = "ERR" ]; then
+  gha=WARN          # 巡檢本身失效 = 盲點，都要標出嚟，唔可以靜靜當綠
+  gha_list="查詢失敗（巡檢失效）"
+elif [ "$gha_bad" -gt 0 ] 2>/dev/null; then
+  gha=WARN
+fi
 
 web=OK; [ "$http" = "200" ] || web=WARN
 dba=OK; if [ "$dbsync" -lt 1 ] || [ "$tokage" -lt 0 ] || [ "$tokage" -gt 240 ]; then dba=WARN; fi
@@ -220,7 +235,7 @@ fi
 
 verbose "  網站 HTTP=$http | disk=${disk}% | mem_avail=${memavail}M/${memtotal}M | cron_errs=$cronerrs | token_age=${tokage}min | git髒檔=$gitdirty 未推送=$gitunpushed | dropbox_states=$dbsync"
 verbose "  MoonTV: itv HTTP=$mtv_http | fork 最後 push ${mtv_days} 日前 | Upstream Sync=$mtv_sync | mtv=$mtv"
-verbose "  GitHub Actions 近 24h 失敗 run：$gha_bad 個 $gha_list | gha=$gha"
+verbose "  GitHub Actions 最新 run 狀態：$gha_bad $gha_list | gha=$gha"
 verbose "  受影響 job（consecutiveErrors > 0）:"
 openclaw cron list --json 2>/dev/null | python3 -c '
 import json,sys
@@ -343,8 +358,13 @@ print("📦 system cron — %s 行" % syscron)
 _gha_bad = os.environ.get("GHA_BAD") or "0"
 _gha_list = os.environ.get("GHA_LIST") or ""
 _gha_ok = os.environ.get("GHA") == "OK"
-print("⚙️ GitHub Actions — 近 24h 失敗 run %s 個%s %s" % (
-      _gha_bad, ("（" + _gha_list + "）") if _gha_list else "", mark(_gha_ok)))
+if _gha_bad == "ERR":
+    print("⚙️ GitHub Actions — 巡檢失效（%s） ⚠️" % (_gha_list or "查詢失敗"))
+elif _gha_bad == "0":
+    print("⚙️ GitHub Actions — 各 workflow 最新一次 run 全部正常 ✅")
+else:
+    print("⚙️ GitHub Actions — 最新 run 失敗 %s 個%s ⚠️" % (
+          _gha_bad, ("（" + _gha_list + "）") if _gha_list else ""))
 _mtvd = os.environ.get("MTV_DAYS") or "?"
 _mtvs = os.environ.get("MTV_SYNC") or "?"
 _mtvh = os.environ.get("MTV_HTTP") or "?"

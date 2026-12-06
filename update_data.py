@@ -305,6 +305,14 @@ def update_finance_news():
     merged.sort(key=lambda x: x.get("pubDate", "") or "", reverse=True)
     merged = merged[:15]
 
+    # 2026-12-06 修復：如果所有財經 RSS 源都失敗（例如全部撞 429 rate limit），
+    # merged 會係空 list —— 直接寫入會令 finance-news.json 由有內容變成 0 條，
+    # 即係網站財經新聞會被「清空」。改成：呢個情況保留舊數據唔覆寫，
+    # 等下一次有源成功時先更新。（AI 新聞 update_ai_news() 本身有合併舊數據，冇呢個問題。）
+    if not merged:
+        print("  ⚠️ 所有財經新聞源都失敗，保留舊數據不覆寫")
+        return
+
     now = datetime.now(timezone.utc)
     output = {
         "timestamp": now.isoformat(),

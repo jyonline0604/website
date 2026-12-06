@@ -12,10 +12,17 @@ permissions:
 jobs:
   update-data:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 2026-12-06：10 分鐘對「3 次重試 × 每次約 90 秒 + 依賴安裝 + sitemap/feed 重建」太貼，
+    # 一旦慢就會喺重建/提交前被 timeout 殺死（等於又一次凍結 sitemap/feed）。拉闊到 15。
+    timeout-minutes: 15
     steps:
       - name: 檢出代碼
         uses: actions/checkout@v4
+        with:
+          # fetch-depth: 0 —— 提交步驟要用 git pull --rebase 拉最新 origin/main
+          # （本地 repo 每 30 分鐘推一次，CI 檢出後好易撞新 commit）。
+          # 淺克隆會令 rebase 報 'refusing to merge unrelated histories'。
+          fetch-depth: 0
 
       - name: 設置 Python
         uses: actions/setup-python@v5
@@ -24,29 +31,55 @@ jobs:
 
       - name: 安裝依賴
         run: |
-          pip install yfinance
+          set -uo pipefail
+          pip install --upgrade pip >/dev/null 2>&1 || true
+          pip install -r requirements.txt || pip install --break-system-packages -r requirements.txt
+          python3 -c "import yfinance; print('yfinance OK', yfinance.__version__)"
 
       - name: 執行更新腳本（含自動重試）
+        id: update_data
+        # 2026-12-06 修復：原本呢步失敗會令後面兩步（重建 sitemap/feed + 提交數據）
+        # 直接被 GitHub skip 掉 → 一次 RSS 源 429 就令 sitemap.xml／feed.xml 凍結，
+        # 網站新聞／SEO 資料停喺舊版本（實測 12-04 之後停更 2 日）。
+        # 改用 continue-on-error + if: always()：更新腳本真係失敗都照樣重建 + 提交，
+        # 最後由「結果匯報」步驟決定 run 係紅定綠。
+        continue-on-error: true
         run: |
+          set -uo pipefail
           max_retries=3
+          ok=false
           for i in $(seq 1 $max_retries); do
             echo "🔄 第 $i 次執行..."
-            python update_data.py && break
-            if [ $i -eq $max_retries ]; then
-              echo "❌ 所有 $max_retries 次重試均失敗"
-              exit 1
+            if python update_data.py; then
+              ok=true
+              break
             fi
             echo "⚠️ 第 $i 次失敗，10 秒後重試..."
-            sleep 10
+            [ "$i" -lt "$max_retries" ] && sleep 10
           done
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+          if [ "$ok" != "true" ]; then
+            echo "::error::更新腳本 $max_retries 次重試全部失敗"
+            exit 1
+          fi
 
       - name: 檢查是否有變更
         id: check_changes
+        if: always()
         run: |
           # 同步重新生成 sitemap.xml 與 feed.xml（跟隨章節數據）
           set +e  # 容許 python script 個別失敗而唔 abort 成個 step
           python scripts/generate_sitemap.py
           python scripts/generate_rss.py
+          # 提交前驗證 JSON 完整（2026-12-06）：更新腳本中途死機可能寫低半截檔，
+          # 唔驗證就 commit 會將壞 JSON 推上線，feed/sitemap 讀到就爆。
+          for f in news-data.json finance-news.json finance-data.json; do
+            if ! python3 -c "import json; json.load(open('$f'))" 2>/dev/null; then
+              echo "::error::$f 唔係有效 JSON，停止提交"
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
           # 用 git status --porcelain 取代 git diff --quiet — handles fresh untracked files (新 generate 嘅 sitemap.xml/feed.xml 唔會被 diff 偵測到)
           # git diff 只睇已 tracked 嘅 file → fresh generate 後 first run 會 miss
           if git status --porcelain -- '*.json' 'sitemap.xml' 'feed.xml' | grep -q .; then
@@ -58,10 +91,38 @@ jobs:
           fi
 
       - name: 提交更新
-        if: steps.check_changes.outputs.changed == 'true'
+        if: always() && steps.check_changes.outputs.changed == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          # 2026-12-06 修復：本地 repo 每 30 分鐘有一次自動 push（心跳巡檢），
+          # CI 檢出後到 push 之間好易撞新 commit → git push 直接 "failed to push some refs"。
+          # 先 pull --rebase 避免 non-fast-forward（house pattern，同 update-chat-worker.yml）。
+          git pull --rebase --autostash origin main || {
+            echo "⚠️ rebase 衝突，fallback 用 merge"
+            git pull --no-rebase --autostash origin main || {
+              echo "⚠️ merge 亦衝突 → 放棄合併，保留本地改動繼續提交"
+              git merge --abort 2>/dev/null || git rebase --abort 2>/dev/null || true
+            }
+          }
           git add news-data.json finance-news.json finance-data.json sitemap.xml feed.xml
-          git commit -m "📅 每日自動更新新聞、市場數據、sitemap 與 RSS ($(date -u '+%Y-%m-%d %H:%M UTC'))"
-          git push
+          # 冇 staged 變更就唔好 commit（否則 git commit 會 non-zero 令 step 失敗）
+          if git diff --cached --quiet; then
+            echo "📭 staged 冇變更，跳過提交"
+          else
+            git commit -m "📅 每日自動更新新聞、市場數據、sitemap 與 RSS ($(date -u '+%Y-%m-%d %H:%M UTC'))" || echo "⚠️ commit 失敗"
+          fi
+          git push || echo "⚠️ push 失敗（下次 run 會重試）"
+
+      - name: 結果匯報
+        if: always()
+        run: |
+          if [ '${{ steps.update_data.outcome }}' = 'failure' ]; then
+            echo "::error::新聞／市場數據更新腳本失敗（已盡量提交已生成嘅數據，下次 run 會重試）"
+            exit 1
+          fi
+          if [ '${{ steps.check_changes.outputs.changed }}' = 'true' ]; then
+            echo "✅ 數據已更新並提交"
+          else
+            echo "📭 數據文件無變更，無需提交"
+          fi

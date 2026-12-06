@@ -30,6 +30,8 @@
 
 - **⚠️ 2026-12-06 08:34 新增：主機重開機 → 補跑嘅 job 仍可能零交付**：主機重開機（systemd `system boot`，唔係閘道崩潰）→ 閘道復原會**自動補跑**錯過時段嘅 agentTurn job，但補跑嘅 run 一樣可能撞**工具格式錯誤**（今次係 apply_patch 冇包 `*** Begin Patch` / `*** End Patch`）而 `outcome=error` → receipt `st=error / del=not-started` → **零交付**。**所以「有補跑過」唔代表「已交付」**：補跑後必須核對 receipt `delivery_attempt_state` + Telegram transcript 出站 + `delivery_queue_entries` completed+ack；見到 `st=error` 或 `del=not-started` 就即刻 `openclaw cron run <job-id>` 手動補跑，再核對出站。<!-- project: github.com/jyonline0604/website -->
 
+- **✅ 2026-12-06 13:25 簡報零交付已自動補送機制**：`scripts/briefing_delivery_watchdog.sh` + cron job `Briefing Delivery Watchdog`（`383d2f1f`，每 30 分鐘 `:13`/`:43`）會檢查 08:15／12:55／17:55 三個簡報 job 嘅 receipt —— **finished 但 `delivery_attempt_state` 唔係 `started`/`completed` = 零交付** → 即刻用 `scripts/midday_briefing_fallback.sh`（**唔經模型**：digest + 網站 + 系統 + cron + Dropbox state + 三倉 git + `[LOOP_STATUS: OK]`）補送完整報告去 Telegram；全部正常時靜靜 exit 0（announce 唔會騷擾）。去重靠 `state/briefing_watchdog_state.json`（同一個 run 唔會重複送）。**所以簡報零交付唔再需要人手介入** —— 巡檢見到簡報 job `errs>0` 或 `del=not-started` 唔代表要手動補跑，watchdog 會自動補送（但仍要核實 Telegram 出站）。
+
 ## ⏱️ 心跳回合必須短（2026-11-14 教訓）
 - heartbeat-main 有 **600 秒硬 timeout**。2026-11-14 14:34 嗰輪就係因為喺心跳回合堆咗太多步驟（ops-snapshot + 逐個 job 查 receipt + 追查 poweroff 根因 + 多輪驗證）撞 timeout → `cron: job execution timed out`、errs=1。
 - **做法**：一次 `ops-snapshot.sh` 攞齊現況 → 一次三倉/skill/守衛/網站核驗 → 出結論。**發現需要深挖嘅問題（根因追查、逐欄 payload 比對、歷史 journal 分析）只記低事實，唔好喺心跳回合即場展開**——留返普通 turn 做，唔好再堆工具呼叫。

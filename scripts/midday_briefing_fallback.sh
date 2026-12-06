@@ -22,7 +22,7 @@ echo '🖥 系統：'
 echo "  磁碟 $(df -h / | awk 'NR==2{print $5}') ｜ 記憶體可用 $(free -m | awk '/^Mem:/{print $7}')M ｜ uptime $(uptime -p)"
 echo
 echo '⏰ 今日排程（OpenClaw cron）：'
-openclaw cron list 2>/dev/null | grep -oE '(早上簡報 08:15|中午簡報 12:55|傍晚簡報 17:55|每日健康報告 22:00|每日 Audio Sync 10:00|OpenClaw Version Check|Memory Dreaming Promotion|Heartbeat \(main\))[^ ]* +cron [^ ]+ [^ ]+ [^ ]+ [^ ]* +[^ ]+ +[^ ]+' | head -10 || true
+openclaw cron list 2>/dev/null | grep -E '早上簡報|中午簡報|傍晚簡報|每日健康報告|Audio Sync|Version Check|Memory Dreaming|Heartbeat' | cut -c1-150 | head -10
 echo
 echo '📦 Dropbox（Volume 5/6/7；Volume 4 已退役唔准執行）：'
 for v in 5 6 7; do

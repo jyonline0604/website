@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.212
+version: 2.9.213
 ---
 
 >
@@ -1931,3 +1931,9 @@ rebuild_job "中午簡報 12:55"
 - **新增事實（`st=ok` + `del=not-started` + transcript 冇 assistant 訊息 = 零交付）**：2026-12-06 12:55 中午簡報 `66957fcc` receipt `st=ok / del=not-started`（12:55:00→13:03:32），Telegram transcript 內該 run **完全冇 assistant 最終訊息**（只有 user 觸發訊息）→ 最終回覆為空 → announce 冇內容可派 → 零交付。**手動 `openclaw cron run` 補跑唔保證救得返**（13:10:26 補跑反而 `err=⚠️ Exec failed`，只有失敗通知出站）。
 - **結構性備援（本次落地）**：新增 `scripts/midday_briefing_fallback.sh` —— **完全唔經模型**（`generate-briefing-full-v5.py` digest + 網站 HTTP + 磁碟／記憶體／uptime + cron 一覽 + Dropbox V5/V6/V7 state + 三倉 git + `[LOOP_STATUS: OK]`），用一次性 cron job（`cron add --at <soon> --command "bash .../midday_briefing_fallback.sh" --announce --channel telegram --to 5344443732`）派送 → **13:17:55 Telegram 出站 + delivery queue completed+ack**。
 - **教訓**：① 交付核對要**三樣一齊睇**（receipt `delivery_attempt_state` + `delivery_queue_entries` completed/ack + Telegram transcript 出站）；② 簡報類 agentTurn job 必須有**唔經模型**嘅備援派送路徑 —— 模型層任何一環（tool fail／空回覆／timeout）出事都會零交付；③ `cron add --command ... --announce --to <chatId>` 係可靠即時派送手段（command payload 唔會 tool fail）；④ 唔好靠 `conversations_send`（歷史 outputSchema bug + 唔實際出站）。
+
+---
+
+## 2026-12-06 更新（4）
+- **新增事實（簡報零交付已有自動補送機制）**：新增 `scripts/briefing_delivery_watchdog.sh` + cron job `Briefing Delivery Watchdog`（`383d2f1f`，每 30 分鐘 `:13`/`:43`）→ 偵測 08:15／12:55／17:55 三個簡報 job 嘅 receipt **finished 但 `delivery_attempt_state` != started/completed**（即零交付）→ 即刻用 `scripts/midday_briefing_fallback.sh`（**唔經模型**）補送完整報告去 Telegram；正常時靜靜 exit 0。去重用 `state/briefing_watchdog_state.json`。**簡報零交付唔再需要人手介入**。
+- **教訓**：零交付唔應該靠人手發現 —— **用結構（watchdog + 唔經模型嘅備援）代替巡檢時的反應速度**；巡檢仍然要核實 Telegram 出站，但唔使再自己手動補跑。

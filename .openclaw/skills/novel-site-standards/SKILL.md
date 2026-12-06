@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.211
+version: 2.9.212
 ---
 
 >
@@ -1924,3 +1924,10 @@ rebuild_job "中午簡報 12:55"
 - **狀態類巡檢要用「最新一次」而唔係「近段時間發生過」**：`health_report.sh` 嘅 GitHub Actions 巡檢最初用 `actions/runs?status=failure` + 近 24h 窗口 → 修好咗之後**仍然報舊失敗**（#444 於 12-05 21:03Z 發生，落在窗口內）→ 22:00 報告繼續 WARN 個已修好嘅嘢。改成逐個 workflow 查 `actions/workflows/{id}/runs?per_page=1`，只睇**最新一次** run：`status != completed`（仲喺度跑）→ 唔算失敗；`conclusion == failure` → WARN。咁反映**當前狀態**，修好後自動轉綠。<!-- project: github.com/jyonline0604/website -->
 - **巡檢工具自己失效時要報出嚟**：`except: pass` 會令「查唔到」變成「冇失敗」→ 假綠比冇檢查更危險（會訓練人忽略警告）。改成輸出 `ERR|查詢失敗` 並標 WARN。<!-- project: github.com/jyonline0604/website -->
 - **通用教訓**：任何「巡檢/監察」輸出都要分清三種狀態——**綠（檢查通過）／黃（有問題）／查詢失敗（檢查本身失效）**，唔可以將後兩者合併或都當綠。呢個模式同 #19「空結果唔可以覆寫既有資料」同構：**唔可以將「未知」當成「正常」**。<!-- project: github.com/jyonline0604/website -->
+
+---
+
+## 2026-12-06 更新（3）
+- **新增事實（`st=ok` + `del=not-started` + transcript 冇 assistant 訊息 = 零交付）**：2026-12-06 12:55 中午簡報 `66957fcc` receipt `st=ok / del=not-started`（12:55:00→13:03:32），Telegram transcript 內該 run **完全冇 assistant 最終訊息**（只有 user 觸發訊息）→ 最終回覆為空 → announce 冇內容可派 → 零交付。**手動 `openclaw cron run` 補跑唔保證救得返**（13:10:26 補跑反而 `err=⚠️ Exec failed`，只有失敗通知出站）。
+- **結構性備援（本次落地）**：新增 `scripts/midday_briefing_fallback.sh` —— **完全唔經模型**（`generate-briefing-full-v5.py` digest + 網站 HTTP + 磁碟／記憶體／uptime + cron 一覽 + Dropbox V5/V6/V7 state + 三倉 git + `[LOOP_STATUS: OK]`），用一次性 cron job（`cron add --at <soon> --command "bash .../midday_briefing_fallback.sh" --announce --channel telegram --to 5344443732`）派送 → **13:17:55 Telegram 出站 + delivery queue completed+ack**。
+- **教訓**：① 交付核對要**三樣一齊睇**（receipt `delivery_attempt_state` + `delivery_queue_entries` completed/ack + Telegram transcript 出站）；② 簡報類 agentTurn job 必須有**唔經模型**嘅備援派送路徑 —— 模型層任何一環（tool fail／空回覆／timeout）出事都會零交付；③ `cron add --command ... --announce --to <chatId>` 係可靠即時派送手段（command payload 唔會 tool fail）；④ 唔好靠 `conversations_send`（歷史 outputSchema bug + 唔實際出站）。

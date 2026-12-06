@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.210
+version: 2.9.211
 ---
 
 >
@@ -1917,3 +1917,10 @@ rebuild_job "中午簡報 12:55"
 - **新增事實（wrapper 唔可以唔睇 exit code 就印「✅ 完成」）**：呢個係 12-06 漏章完全冇人發現嘅**直接原因**。所有 wrapper（`dropbox-volume*-daily-sync.sh`、`news-backup-cron.sh` 等）都要 `set -o pipefail` + `PIPESTATUS[0]` + 失敗就非零 exit + 如實報錯。<!-- project: github.com/jyonline0604/website -->
 - **新增事實（每日健康報告要涵蓋 GitHub Actions）**：之前淨係查本地 cron → update-data 連續 4 次紅完全冇人知。`scripts/health_report.sh` 已加「⚙️ GitHub Actions — 近 24h 失敗 run」（用 `actions/runs?status=failure` + Basic auth；注意 job logs 下載需要 admin 權限，普通 PAT 會 403，所以靠 runs API 而唔係 logs API），`LOOP_DAILY` 加 `Actions` 維度。<!-- project: github.com/jyonline0604/website -->
 - **驗證要點（改 workflow 一定要本地逐步模擬）**：用 `yaml.safe_load` 讀出每個 step 嘅 `run` body，逐個 `bash -n` 查語法，再喺本地 clone 逐個 step 執行（每個 step 當獨立 shell，同 GitHub 嘅 `bash -e {0}` 一致），驗證三個情境：① 更新腳本失敗 → 後續步驟**照樣執行**（唔會被 skip）；② JSON 損毀 → 唔會被 commit；③ 正常 → 提交成功。git rebase 抗 race 亦要實測（clone 兩個 remote、其中一個先 push、另一個再 commit + pull --rebase + push）。<!-- project: github.com/jyonline0604/website -->
+
+---
+
+## 2026-12-06 更新（4）
+- **狀態類巡檢要用「最新一次」而唔係「近段時間發生過」**：`health_report.sh` 嘅 GitHub Actions 巡檢最初用 `actions/runs?status=failure` + 近 24h 窗口 → 修好咗之後**仍然報舊失敗**（#444 於 12-05 21:03Z 發生，落在窗口內）→ 22:00 報告繼續 WARN 個已修好嘅嘢。改成逐個 workflow 查 `actions/workflows/{id}/runs?per_page=1`，只睇**最新一次** run：`status != completed`（仲喺度跑）→ 唔算失敗；`conclusion == failure` → WARN。咁反映**當前狀態**，修好後自動轉綠。<!-- project: github.com/jyonline0604/website -->
+- **巡檢工具自己失效時要報出嚟**：`except: pass` 會令「查唔到」變成「冇失敗」→ 假綠比冇檢查更危險（會訓練人忽略警告）。改成輸出 `ERR|查詢失敗` 並標 WARN。<!-- project: github.com/jyonline0604/website -->
+- **通用教訓**：任何「巡檢/監察」輸出都要分清三種狀態——**綠（檢查通過）／黃（有問題）／查詢失敗（檢查本身失效）**，唔可以將後兩者合併或都當綠。呢個模式同 #19「空結果唔可以覆寫既有資料」同構：**唔可以將「未知」當成「正常」**。<!-- project: github.com/jyonline0604/website -->

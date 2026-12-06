@@ -43,5 +43,34 @@ for r in "$WS" /home/openclaw/Second-brain /home/openclaw/Max-backup; do
   echo "  $(basename $r) — 未推送 $(git -C $r log --oneline @{u}..HEAD 2>/dev/null | wc -l) ｜ 髒檔 $(git -C $r status --short 2>/dev/null | wc -l)"
 done
 echo
-echo '[LOOP_STATUS: OK]'
-echo '[LOOP_DAILY: 簡報✅, 網站✅, Dropbox✅, 系統✅]'
+# 2026-12-06 修正：原本無論實際狀態如何都硬印 [LOOP_STATUS: OK] —— 就算有
+# job error／網站掛咗都報綠，等於喺「零交付補送」時再撒一次謊。
+# 依家按實測值計：網站 HTTP、cron errs 合計、git 髒檔／未推送、Dropbox state。
+_STATUS=OK
+_WEB=✅; _DBA=✅; _CRN=✅; _GIT=✅
+[ "$CODE" = "200" ] || { _STATUS=WARN; _WEB=⚠️; }
+_CRON_ERRS=$(openclaw cron list --json 2>/dev/null | python3 -c '
+import json,sys
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    print(0); raise SystemExit(0)
+jobs=d if isinstance(d,list) else (d.get("jobs") or d.get("automations") or [])
+seen={}
+for j in jobs: seen[j.get("id")]=j
+print(sum(((j.get("state") or {}).get("consecutiveErrors") or 0) for j in seen.values()))
+' 2>/dev/null || echo 0)
+[ "$_CRON_ERRS" -gt 0 ] 2>/dev/null && { _STATUS=WARN; _CRN=⚠️; }
+_GIT_BAD=0
+for r in "$WS" /home/openclaw/Second-brain /home/openclaw/Max-backup; do
+  [ -d "$r" ] || continue
+  _GIT_BAD=$(( _GIT_BAD + $(git -C "$r" status --porcelain 2>/dev/null | wc -l) + $(git -C "$r" log --oneline @{u}..HEAD 2>/dev/null | wc -l) ))
+done
+[ "$_GIT_BAD" -gt 0 ] && { _STATUS=WARN; _GIT=⚠️; }
+_DBA_BAD=0
+for v in 5 6 7; do
+  [ -f ".dropbox-sync/volume${v}_state.json" ] || _DBA_BAD=$(( _DBA_BAD + 1 ))
+done
+[ "$_DBA_BAD" -gt 0 ] && { _STATUS=WARN; _DBA=⚠️; }
+echo "[LOOP_STATUS: $_STATUS]"
+echo "[LOOP_DAILY: 簡報✅, 網站$_WEB, Dropbox$_DBA, 系統✅, Cron$_CRN, Git$_GIT]"

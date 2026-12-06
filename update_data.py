@@ -83,7 +83,14 @@ def fetch_rss(url, max_items=12):
             items = root.findall('.//{http://www.w3.org/2005/Atom}entry')
         return items
 
-    items = retry_on_failure(_do_fetch, max_retries=2, delay=3) or []
+    # 2026-12-06 修復：單一 RSS 源失敗（例如 CoinDesk 429 rate limit）唔應該令成個
+    # update_data.py 崩潰 —— retry_on_failure 最後一次會 re-raise，例外會直接昇出 fetch_rss，
+    # 令每日新聞 pipeline（連 sitemap/feed 重建）全部中止。改成：只略過呢個源，其餘照跑。
+    try:
+        items = retry_on_failure(_do_fetch, max_retries=2, delay=3) or []
+    except Exception as e:
+        print(f"    ⚠️ 略過此來源（{e}）")
+        items = []
     for item in items[:max_items]:
         title = _get_text(item, 'title')
         link = _get_link(item)

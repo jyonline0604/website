@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.214
+version: 2.9.215
 ---
 
 >
@@ -1953,3 +1953,11 @@ rebuild_job "中午簡報 12:55"
 ## 2026-12-06 更新（6）
 - **新增事實（結構性備援唔可以無條件報綠）**：`scripts/midday_briefing_fallback.sh`（唔經模型嘅零交付補送）原本**無論實際狀態如何都硬印** `[LOOP_STATUS: OK]` + 全綠 `LOOP_DAILY` —— 就算有 job error／網站掛咗都報綠。**喺「零交付補送」呢個場景撒謊最傷**：用戶本來就已經收唔到正常簡報，補送嚟嘅又係假綠 → 完全失去「當作可靠資訊來源」嘅價值。**依家按實測值計**：網站 HTTP、cron errs 合計、git 髒檔／未推送、Dropbox state 齊全；`LOOP_DAILY` 加 `Cron`／`Git` 兩個維度。實測：正常 → WARN+Git⚠️；`CODE=000` 模擬網站掛 → WARN+網站⚠️。<!-- project: github.com/jyonline0604/website -->
 - **通用教訓**：**任何「唔經模型」嘅結構性輸出（fallback／watchdog／補送）都必須自己實測狀態**，唔可以硬印 OK —— 因為呢類輸出冇模型幫你把關，hardcode 嘅綠燈就係假綠。<!-- project: github.com/jyonline0604/website -->
+
+---
+
+## 2026-12-06 更新（5）
+- **新增事實（command payload 嘅 announce 會派送 script 嘅 stderr）**：`scripts/briefing_delivery_watchdog.sh` 第一版嘅去重邏輯寫錯 —— `jid_now` 只喺「有零交付」分支先賦值，但 `state[jid_now + ...]` 喺**所有**情況都執行 → 冇零交付時 NameError → **traceback 被 announce 當成報告派送去 Telegram**（19:43／20:13／20:43／21:13／21:43 五輪）。**修法**：每個零交付 run 自帶 `jid`／`s_ms`、python `2>/dev/null` 靜音、state 只喺真有 fresh 項目時寫入。
+- **新增事實（時效判斷唔好用固定小時數）**：原本 `age_h > 6` 令 **08:15 嗰輪超過 6 小時後永遠偵測唔到零交付** → 改為比較**本地日期**（`started.date() != now.date()`）。
+- **教訓（house pattern）**：① 派送類 script 上線前必須做**三情境實測**：正常 → 0 行輸出／應該觸發 → 有輸出／重複執行 → 0 行（去重）；唔可以只測「有冇輸出」。② **command payload 嘅 stdout/stderr 都係報告內容** → 診斷 script 要 `2>/dev/null` + 所有可能路徑都要 try/except（唔好假設變數已賦值）。③ 去重 state 檔只應喺真有新項目時寫入。④ 時效判斷用「本地日期」而唔係固定小時數。
+- **驗證**：三情境實測全過（正常靜默 0 行／模擬零交付正確偵測／同一 run 重跑 0 行）；另加 `WD_STATE_DB` 環境變數方便用 test DB 驗證。已派送更正說明到大肥喵 Telegram（22:08:36）。

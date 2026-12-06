@@ -5,15 +5,18 @@
 #       即刻用結構性備援（唔經模型）補送一份完整報告去 Telegram。
 # 用法：bash scripts/briefing_delivery_watchdog.sh
 # 行為：全部正常 → 冇任何輸出（announce 會靜靜 suppress，唔會騷擾用戶）。
+#
+# 2026-12-06 22:10 修正：原本版式喺「冇零交付」時會 NameError（jid_now 未定義），
+#   令 Python traceback 被 announce 派送去 Telegram（19:43／20:13／20:43／21:13／21:43 五輪）。
+#   現在：每個零交付 run 都自帶 jid/s_ms（唔靠外層變數），並且 python 嘅 stderr 完全靜音。
 set -u
 WS=/home/openclaw/.openclaw/workspace
 cd "$WS"
-DB=/home/openclaw/.openclaw/state/openclaw.sqlite
-AGENT_DB=/home/openclaw/.openclaw/agents/main/agent/openclaw-agent.sqlite
+DB="${WD_STATE_DB:-/home/openclaw/.openclaw/state/openclaw.sqlite}"
 
-NEED=$(python3 - "$DB" "$AGENT_DB" <<'PYEOF'
-import sqlite3, sys, datetime
-db, agent_db = sys.argv[1], sys.argv[2]
+NEED=$(python3 - "$DB" <<'PYEOF' 2>/dev/null
+import sqlite3, sys, datetime, json, os
+db = sys.argv[1]
 HK = datetime.timezone(datetime.timedelta(hours=8))
 jobs = {
     '27d54b55-3523-4475-8ad5-b07445cc4378': '早上簡報 08:15',
@@ -34,14 +37,14 @@ for jid, name in jobs.items():
     if f_ms is None:
         continue  # 仲喺度跑，未定結論
     started = datetime.datetime.fromtimestamp(s_ms / 1000, HK)
-    age_h = (now - started).total_seconds() / 3600.0
-    if age_h > 6:
-        continue  # 唔係今日呢個時段
+    # 2026-12-06 22:15 修正：原本用「6 小時內」做時效判斷，令 08:15 嗰輪（超過 6 小時後）
+    # 永遠偵測唔到零交付。改為比較**本地日期**：只要係今日嘅 run 就納入檢查。
+    if started.date() != now.date():
+        continue  # 唔係今日嘅 run
     if delst in ('started', 'completed'):
         continue  # 已交付
-    need.append((name, started.strftime('%H:%M'), st, delst))
-    jid_now, s_ms = jid, s_ms
-import json, os
+    need.append((jid, name, started.strftime('%H:%M'), st, delst, s_ms))
+
 state_path = os.path.join(os.path.dirname(db), 'briefing_watchdog_state.json')
 state = {}
 try:
@@ -49,18 +52,19 @@ try:
 except Exception:
     state = {}
 fresh = []
-for name, hhmm, st, delst in need:
-    key = jid_now + '@' + str(s_ms)
+for jid, name, hhmm, st, delst, s_ms in need:
+    key = jid + '@' + str(s_ms)
     if state.get(key):
         continue  # 呢個 run 已經補送過
-    fresh.append((name, hhmm, st, delst, key))
-state[jid_now + '@' + str(s_ms)] = datetime.datetime.now(HK).isoformat()
-try:
-    os.makedirs(os.path.dirname(state_path), exist_ok=True)
-    json.dump(state, open(state_path, 'w'))
-except Exception:
-    pass
-print('|'.join('%s@%s(%s/%s)' % n[:4] for n in fresh))
+    fresh.append((jid, name, hhmm, st, delst, key))
+    state[key] = datetime.datetime.now(HK).isoformat()
+if fresh:
+    try:
+        os.makedirs(os.path.dirname(state_path), exist_ok=True)
+        json.dump(state, open(state_path, 'w'))
+    except Exception:
+        pass
+print('|'.join('%s@%s(%s/%s)' % (n[1], n[2], n[3], n[4]) for n in fresh))
 PYEOF
 )
 

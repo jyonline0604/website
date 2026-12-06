@@ -19,7 +19,18 @@ flock -w 900 9 || { echo "[$(date '+%Y-%m-%d %H:%M:%S')] ❌ 取得 Dropbox 同�
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] 🚀 開始每日 Dropbox Volume 7 同步..."
 
 # 執行同步腳本（腳本內建每日 6 章硬上限 + 防重複檢查）
+# 2026-12-06 修復：之前唔理腳本 exit code，撞錯都照印「✅ 同步完成」——
+# 2026-12-06 11:30 就係咁：CH2015 撞 GBK 編碼 → UnicodeDecodeError →
+# 成個 batch 死機（state／index／push 全部冇行），但 log 最後照印成功。
+# 依家用 pipefail + 明確睇 exit code，失敗就報錯並以非零結束。
+set -o pipefail
 python3 scripts/dropbox_volume7_sync.py 2>&1
+SYNC_RC=${PIPESTATUS[0]:-$?}
+
+if [ "$SYNC_RC" -ne 0 ]; then
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] ❌ Dropbox Volume 7 同步失敗（exit=$SYNC_RC）—— 有章節可能漏咗，需手動跟進"
+  exit "$SYNC_RC"
+fi
 
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] ✅ Dropbox Volume 7 同步完成"
 

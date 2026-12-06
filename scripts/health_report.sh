@@ -156,6 +156,48 @@ PYMTV
 mtv_http=${MTV_INFO%%|*}; mtv_rest=${MTV_INFO#*|}
 mtv_days=${mtv_rest%%|*}; mtv_sync=${mtv_rest##*|}
 
+# --- GitHub Actions 失敗巡檢（2026-12-06 新增）---
+# 之前 update-data 連續 4 次紅（run #441~#444）完全冇人發現，因為每日健康報告
+# 淨係檢查本地 cron，唔檢查 GitHub Actions。呢度加：近 24 小时内有邊啲 workflow 失敗。
+GHA_INFO=$(python3 - "$WS" <<'PYGHA' 2>/dev/null
+import json, os, subprocess, sys, time, urllib.request, urllib.error
+WS = sys.argv[1]
+out = "0||"
+try:
+    url = subprocess.run(["git", "-C", WS, "config", "--get", "remote.origin.url"],
+                       capture_output=True, text=True, timeout=15).stdout.strip()
+    tok = url.split("github_pat_")[1].split("@")[0] if "github_pat_" in url else ""
+    tok = "github_pat_" + tok
+    if not tok:
+        raise SystemExit(0)
+    rq = urllib.request.Request(
+        "https://api.github.com/repos/jyonline0604/website/actions/runs?status=failure&per_page=15")
+    rq.add_header("Authorization", "Basic " + __import__("base64").b64encode(
+        (tok + ":x-access-token").encode()).decode())
+    rq.add_header("Accept", "application/vnd.github+json")
+    with urllib.request.urlopen(rq, timeout=25) as rr:
+        runs = json.loads(rr.read().decode("utf-8", "replace")).get("workflow_runs", [])
+    now = time.time()
+    bad = []
+    for r in runs:
+        if r.get("conclusion") != "failure":
+            continue
+        try:
+            created = time.mktime(time.strptime(r["created_at"], "%Y-%m-%dT%H:%M:%SZ"))
+        except Exception:
+            continue
+        if now - created > 86400:
+            continue
+        bad.append("#%s %s" % (r.get("run_number"), r.get("name", "")[:22]))
+    out = "%d|%s" % (len(bad), ", ".join(bad[:4]))
+except Exception:
+    pass
+print(out)
+PYGHA
+)
+gha_bad=${GHA_INFO%%|*}; gha_list=${GHA_INFO#*|}
+gha=OK; if [ "$gha_bad" -gt 0 ] 2>/dev/null; then gha=WARN; fi
+
 web=OK; [ "$http" = "200" ] || web=WARN
 dba=OK; if [ "$dbsync" -lt 1 ] || [ "$tokage" -lt 0 ] || [ "$tokage" -gt 240 ]; then dba=WARN; fi
 sys=OK; if [ "$disk" -ge 90 ] 2>/dev/null; then sys=WARN; fi
@@ -171,13 +213,14 @@ if [ "$mtv_days" -ge 45 ] 2>/dev/null; then mtv=WARN; fi
 STATUS=OK
 if [ "$http" != "200" ] || [ "$cronerrs" -gt 0 ] 2>/dev/null; then STATUS=FAIL; fi
 if [ "$mtv" = "FAIL" ] 2>/dev/null; then STATUS=FAIL; fi
-if [ "$web" = "WARN" ] || [ "$dba" = "WARN" ] || [ "$sys" = "WARN" ] || [ "$crn" = "WARN" ] || [ "$git" = "WARN" ] || [ "$mtv" = "WARN" ]; then
+if [ "$web" = "WARN" ] || [ "$dba" = "WARN" ] || [ "$sys" = "WARN" ] || [ "$crn" = "WARN" ] || [ "$git" = "WARN" ] || [ "$mtv" = "WARN" ] || [ "$gha" = "WARN" ]; then
   [ "$STATUS" = "OK" ] && STATUS=WARN
 fi
 [ "${#FAILED[@]}" -gt 0 ] && STATUS=FAIL
 
 verbose "  網站 HTTP=$http | disk=${disk}% | mem_avail=${memavail}M/${memtotal}M | cron_errs=$cronerrs | token_age=${tokage}min | git髒檔=$gitdirty 未推送=$gitunpushed | dropbox_states=$dbsync"
 verbose "  MoonTV: itv HTTP=$mtv_http | fork 最後 push ${mtv_days} 日前 | Upstream Sync=$mtv_sync | mtv=$mtv"
+verbose "  GitHub Actions 近 24h 失敗 run：$gha_bad 個 $gha_list | gha=$gha"
 verbose "  受影響 job（consecutiveErrors > 0）:"
 openclaw cron list --json 2>/dev/null | python3 -c '
 import json,sys
@@ -187,7 +230,7 @@ bad=[(j.get("name"),(j.get("state",{}) or {}).get("consecutiveErrors") or 0) for
 print("    "+(", ".join(n+"("+str(e)+")" for n,e in bad) if bad else "無"))
 ' >> "$LOGFILE" 2>/dev/null
 verbose "  [LOOP_STATUS: $STATUS]"
-verbose "  [LOOP_DAILY: 網站$web, Dropbox$dba, 系統$sys, Cron$crn, Git$git, MoonTV$mtv]"
+verbose "  [LOOP_DAILY: 網站$web, Dropbox$dba, 系統$sys, Cron$crn, Git$git, MoonTV$mtv, Actions$gha]"
 verbose "=== 完 ==="
 
 # ---------- --deliver：最終報告（數字全部本腳本實測，唔經模型）----------
@@ -195,6 +238,7 @@ if [ "$DELIVER" = 1 ]; then
   export WS HTTP="$http" DISK="$disk" MEMAVAIL="$memavail" MEMTOTAL="$memtotal"
   export CRONERRS="$cronerrs" TOKAGE="$tokage" GITDIRTY="$gitdirty" GITUNPUSHED="$gitunpushed"
 export MTV_HTTP="$mtv_http" MTV_DAYS="$mtv_days" MTV_SYNC="$mtv_sync" MTV="$mtv"
+  export GHA_BAD="$gha_bad" GHA_LIST="$gha_list" GHA="$gha"
   export DBSYNC="$dbsync" STATUS="$STATUS" WEB="$web" DBA="$dba" SYS="$sys" CRN="$crn" GIT="$git"
   export REPAIRED_JOINED="$(printf '%s
 ' "${REPAIRED[@]:-}" | grep -v '^$' | paste -sd ';' -)"
@@ -296,6 +340,11 @@ print("🖥 系統 — disk %s%%、記憶體可用 %sM/%sM %s"
       % (os.environ.get("DISK"), os.environ.get("MEMAVAIL"), os.environ.get("MEMTOTAL"),
          mark(os.environ.get("SYS") == "OK")))
 print("📦 system cron — %s 行" % syscron)
+_gha_bad = os.environ.get("GHA_BAD") or "0"
+_gha_list = os.environ.get("GHA_LIST") or ""
+_gha_ok = os.environ.get("GHA") == "OK"
+print("⚙️ GitHub Actions — 近 24h 失敗 run %s 個%s %s" % (
+      _gha_bad, ("（" + _gha_list + "）") if _gha_list else "", mark(_gha_ok)))
 _mtvd = os.environ.get("MTV_DAYS") or "?"
 _mtvs = os.environ.get("MTV_SYNC") or "?"
 _mtvh = os.environ.get("MTV_HTTP") or "?"
@@ -311,9 +360,10 @@ print("📤 三倉 git — 未推送 %s、髒檔 %s %s"
          mark(os.environ.get("GITUNPUSHED") == "0" and os.environ.get("GITDIRTY") == "0")))
 print()
 print("[LOOP_STATUS: %s]" % os.environ.get("STATUS"))
-print("[LOOP_DAILY: 網站%s, Dropbox%s, 系統%s, Cron%s, Git%s, MoonTV%s]"
+print("[LOOP_DAILY: 網站%s, Dropbox%s, 系統%s, Cron%s, Git%s, MoonTV%s, Actions%s]"
       % (os.environ.get("WEB"), os.environ.get("DBA"), os.environ.get("SYS"),
-         os.environ.get("CRN"), os.environ.get("GIT"), os.environ.get("MTV")))
+         os.environ.get("CRN"), os.environ.get("GIT"), os.environ.get("MTV"),
+         os.environ.get("GHA")))
 PYEOF
   [ -n "$SNAP" ] && rm -f "$SNAP"
 fi

@@ -50,7 +50,7 @@ jobs:
           ok=false
           for i in $(seq 1 $max_retries); do
             echo "🔄 第 $i 次執行..."
-            if python update_data.py; then
+            if python3 update_data.py; then
               ok=true
               break
             fi
@@ -69,8 +69,8 @@ jobs:
         run: |
           # 同步重新生成 sitemap.xml 與 feed.xml（跟隨章節數據）
           set +e  # 容許 python script 個別失敗而唔 abort 成個 step
-          python scripts/generate_sitemap.py
-          python scripts/generate_rss.py
+          python3 scripts/generate_sitemap.py
+          python3 scripts/generate_rss.py
           # 提交前驗證 JSON 完整（2026-12-06）：更新腳本中途死機可能寫低半截檔，
           # 唔驗證就 commit 會將壞 JSON 推上線，feed/sitemap 讀到就爆。
           for f in news-data.json finance-news.json finance-data.json; do

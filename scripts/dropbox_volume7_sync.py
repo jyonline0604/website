@@ -383,6 +383,25 @@ def extract_title_from_content(content):
                 return cn_to_arabic(m.group(1)), title
     return None, None
 
+def read_chapter_text(filepath):
+    """
+    讀取章節 txt（2026-12-06 修復 UnicodeDecodeError）。
+    Dropbox 嘅 txt 唔保證全部係 UTF-8 —— 實測 CH2015 用咗 GBK/ANSI 編碼，
+    以 utf-8 硬讀會喺 position 11885 撞 byte 0xa5 → UnicodeDecodeError →
+    成個 sync process_batch() 中途死機 → 批次只做咗一半（2013/2014 出咗但 2015 冇）、
+    state 冇 save、chapters-data.json 冇重建、git 冇 push，但 log 最後照印「✅ 同步完成」。
+    依家按 utf-8 → gb18030 → gbk → big5 → latin-1(errors=replace) 順序嘗試。
+    """
+    raw = open(filepath, 'rb').read()
+    for enc in ('utf-8', 'gb18030', 'gbk', 'big5'):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    # 全部都解唔到 → 用 latin-1 + replace 保住內容（總好過成個 batch 死機）
+    return raw.decode('utf-8', errors='replace')
+
+
 def preprocess_content(filepath):
     """
     預處理 txt 文件：
@@ -390,8 +409,7 @@ def preprocess_content(filepath):
     2. 提取標題信息
     3. 返回標準化的內容
     """
-    with open(filepath, 'r', encoding='utf-8') as f:
-        content = f.read()
+    content = read_chapter_text(filepath)
     
     # 檢查簡體字
     simplified_found = set()
@@ -748,57 +766,67 @@ def process_batch():
     success_count = 0
     generated_files = []
     
+    failed_chapters = []
     for i, file_info in enumerate(batch):
         ch_num = file_info['ch_num']
         title = file_info['title']
         
         log(f"\n  [{i+1}/{len(batch)}] CH{ch_num}: {title}")
         
-        # 1. 下載
-        local_path = download_chapter(dbx, file_info)
-        log(f"  📥 下載完成")
-        
-        # 2. 預處理（簡體轉換 + 標題提取）
-        content, extracted_num, extracted_title = preprocess_content(local_path)
-        
-        if extracted_num:
-            ch_num = extracted_num
-            title = extracted_title
-        
-        log(f"  📋 內容: 第{ch_num}章 · {title}")
-        
-        # 3. 處理正文
-        paragraphs = process_body_to_paragraphs(content, ch_num)
-        
-        # 4. 生成 HTML
-        prev_url = f"chapter-{ch_num-1}.html"
-        next_url = f"chapter-{ch_num+1}.html"
-        
-        html = generate_chapter_html(ch_num, title, paragraphs, prev_url, next_url)
-        
-        output_path = os.path.join(NOVEL_DIR, f"chapter-{ch_num}.html")
-        with open(output_path, 'w', encoding='utf-8') as f:
-            f.write(html)
-        log(f"  💾 生成 HTML: {output_path}")
-        
-        # 5. 驗證 HTML
-        issues = validate_html(output_path, ch_num, title)
-        if issues:
-            log(f"  ⚠️ 驗證問題:")
-            for issue in issues:
-                log(f"     {issue}")
-        else:
-            log(f"  ✅ HTML 驗證通過")
-        
-        # 6. 更新狀態
-        state['processed'][file_info['id']] = {
-            'ch_num': ch_num,
-            'title': title,
-            'filename': file_info['filename'],
-            'processed_at': datetime.now().isoformat()
-        }
-        generated_files.append(ch_num)
-        success_count += 1
+        # 2026-12-06 修復：逐章 try/except —— 之前任何一章出錯（實測 CH2015 撞
+        # GBK 編碼 → UnicodeDecodeError）都會炸斷成個 process_batch()，令
+        # ① 批次只做咗一半、② state 冇 save、③ chapters-data.json 冇重建、
+        # ④ git 冇 push，但 log 最後照印「✅ 同步完成」→ 靜靜地漏章。
+        # 依家單章失敗只記低並跳過，其餘章照跑，state／index／push 一定會行到。
+        try:
+            # 1. 下載
+            local_path = download_chapter(dbx, file_info)
+            log(f"  📥 下載完成")
+            
+            # 2. 預處理（簡體轉換 + 標題提取）
+            content, extracted_num, extracted_title = preprocess_content(local_path)
+            
+            if extracted_num:
+                ch_num = extracted_num
+                title = extracted_title
+            
+            log(f"  📋 內容: 第{ch_num}章 · {title}")
+            
+            # 3. 處理正文
+            paragraphs = process_body_to_paragraphs(content, ch_num)
+            
+            # 4. 生成 HTML
+            prev_url = f"chapter-{ch_num-1}.html"
+            next_url = f"chapter-{ch_num+1}.html"
+            
+            html = generate_chapter_html(ch_num, title, paragraphs, prev_url, next_url)
+            
+            output_path = os.path.join(NOVEL_DIR, f"chapter-{ch_num}.html")
+            with open(output_path, 'w', encoding='utf-8') as f:
+                f.write(html)
+            log(f"  💾 生成 HTML: {output_path}")
+            
+            # 5. 驗證 HTML
+            issues = validate_html(output_path, ch_num, title)
+            if issues:
+                log(f"  ⚠️ 驗證問題:")
+                for issue in issues:
+                    log(f"     {issue}")
+            else:
+                log(f"  ✅ HTML 驗證通過")
+            
+            # 6. 更新狀態
+            state['processed'][file_info['id']] = {
+                'ch_num': ch_num,
+                'title': title,
+                'filename': file_info['filename'],
+                'processed_at': datetime.now().isoformat()
+            }
+            generated_files.append(ch_num)
+            success_count += 1
+        except Exception as e:
+            log(f"  ❌ CH{ch_num} 處理失敗（已跳過，唔影響其他章）: {type(e).__name__}: {e}")
+            failed_chapters.append(ch_num)
         
         time.sleep(0.5)  # Dropbox API 速率限制
     
@@ -874,12 +902,22 @@ print(f"✅ chapters-data.json: {len(chapters)}章")
         git_commit_and_push(ch_start, ch_end)
     
     log(f"\n{'=' * 50}")
-    log(f"✅ 批次完成: {success_count}/{len(batch)} 章成功")
-    log(f"   CH{ch_start}-CH{ch_end} 已添加到網站")
+    if failed_chapters:
+        log(f"⚠️ 批次完成: {success_count}/{len(batch)} 章成功，{len(failed_chapters)} 章失敗（跳過）")
+        log(f"   失敗章節: {', '.join('CH%d' % c for c in failed_chapters)}")
+        log(f"   成功章節已加入網站: CH{ch_start}-CH{ch_end}（部分）")
+    else:
+        log(f"✅ 批次完成: {success_count}/{len(batch)} 章成功")
+        log(f"   CH{ch_start}-CH{ch_end} 已添加到網站")
     log(f"{'=' * 50}")
     
     return success_count
 
 
 if __name__ == '__main__':
-    process_batch()
+    # 2026-12-06：如果一個章都冇成功，就用非零 exit code，唔好再靜靜地
+    # 「成功」退出（之前 crash 之後 wrapper 照印「✅ 同步完成」，令人以為同步咗）。
+    _n = process_batch()
+    if _n == 0:
+        print("⚠️ 今次批次冇成功上傳任何章節")
+        sys.exit(1)

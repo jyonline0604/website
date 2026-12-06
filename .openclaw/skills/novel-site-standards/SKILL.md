@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.208
+version: 2.9.209
 ---
 
 >
@@ -1898,3 +1898,10 @@ rebuild_job "中午簡報 12:55"
 - **新增事實（主機重開機 → 補跑嘅 agentTurn job 仍會零交付）**：2026-12-06 08:34:11 主機重開機（unattended-upgrade shutdown，唔係閘道崩潰；systemd user unit 正常拉起新 PID、NRestarts=0）→ `27d54b55` 早上簡報錯過 08:15 時段、08:38 自動補跑時 agent **用錯 apply_patch 格式**（`The first line of the patch must be '*** Begin Patch'`）→ run `outcome=error`、receipt `st=error / del=not-started` → **零交付**。手動 `openclaw cron run` 補跑後（08:41:49→08:44:11）`del=started`、Telegram transcript 08:44:08 出站 → 交付恢復。<!-- project: github.com/jyonline0604/website -->
 - **判斷要點**：閘道復原後「自動補跑」**唔等於**已交付；補跑嘅 run 一樣可以撞工具格式錯誤而零交付。**必須**逐個核對 receipt `delivery_attempt_state` + Telegram direct transcript 出站 + `delivery_queue_entries` completed+ack。<!-- project: github.com/jyonline0604/website -->
 - **結構性教訓**：`apply_patch` 格式錯誤會令成個 agentTurn run 直接 error、**唔重試、零交付**。與 2026-11-12「靠文字警告模型唔會聽，要用結構減少犯錯機會」一致 → 簡報 job 應移除 `apply_patch` 權限（改用 exec/write/edit），並同步 `scripts/cron-guardian.sh` 模板（改 live job 必須同步改模板，否則下次重建還原）。<!-- project: github.com/jyonline0604/website -->
+
+---
+
+## 2026-12-06 更新（2）
+- **新增事實（單一外部源 429 會炸斷成條每日新聞 pipeline）**：`update_data.py` 嘅 `fetch_rss()` 用 `retry_on_failure`（最後一次 `raise`）→ CoinDesk RSS 撞 HTTP 429 時例外直接昇出 → 成個 script 崩潰 → `scripts/news-backup-cron.sh`（10:10／16:10 system cron）3 次重試全失敗 → **連 `generate_sitemap.py`／`generate_rss.py` 都冇行到** → `sitemap.xml`／`feed.xml` 停喺 2026-12-04。**修復**：`fetch_rss` 用 `try/except` 逐源隔離（單源失敗只略過嗰個源）。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（yfinance 長期缺失）**：`yfinance` 模組冇裝過 → 股票／期貨／債券報價（oil_wti／oil_brent／us10y／us2y／us30y／sp500 等）全部 fallback 用舊數據，news-backup log 累計 1054 次 `No module named 'yfinance'`。**修復**：`python3 -m pip install --break-system-packages yfinance`（Debian/Ubuntu PEP 668 限制要用 `--break-system-packages`）→ 重跑後錯誤消失。<!-- project: github.com/jyonline0604/website -->
+- **驗證要點**：每日數據 job 成功標準要**連 `sitemap.xml` 嘅 `<lastmod>` 同 `feed.xml` 嘅 `<lastBuildDate>` 一齊核**，唔可以淨係睇 JSON 檔更新時間（本次就係靠 sitemap 停 2 日先發現成條 pipeline 死咗）。<!-- project: github.com/jyonline0604/website -->

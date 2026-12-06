@@ -159,3 +159,9 @@
 - **修復**：08:41:49 手動 `openclaw cron run 27d54b55` 補跑 → 08:44:11 `st=ok / del=started`、Telegram direct transcript **08:44:08** 出站「📰 香港簡報 (2026年12月06日) 📊 晨間簡報」→ 交付恢復。<!-- project: github.com/jyonline0604/website -->
 - **教訓**：① 閘道復原後「自動補跑」**唔等於**已交付 —— 補跑後必須核對 receipt `delivery_attempt_state` + Telegram transcript 出站 + `delivery_queue_entries` completed+ack；見 `st=error` / `del=not-started` 即刻手動 `openclaw cron run` 再核對。② 根因要分開講**主機關機**（system journal 有活動但 `system boot` 變新）同**閘道崩潰**（stability 檔 + NRestarts + ExecMainStatus）。③ `apply_patch` 格式錯 = 零交付 → 應以**結構**減少犯錯機會（簡報 job 移除 `apply_patch` 權限，改用 exec/write/edit），唔係加文字警告。<!-- project: github.com/jyonline0604/website -->
 - **待辦（未做）**：4 個 agentTurn 簡報 job（`27d54b55`／`66957fcc`／`f8b447b6`／`23533480`／`75d65637`）嘅 `payload.toolsAllow` 仍含 `apply_patch` → 理想係移除，並同步改 `scripts/cron-guardian.sh` 模板。⚠️ `cron edit` 會重置未指定欄位，必須帶齊 model／fallbacks／timeout-seconds／tools／message 逐項 diff 核對。<!-- project: github.com/jyonline0604/website -->
+
+### 🔴 #18 - 每日新聞 pipeline 被單一 RSS 源 429 炸斷 + yfinance 缺失（2026-12-06 10:35 已修復）
+- **症狀**：`news-backup-cron.sh`（10:10／16:10 system cron）log 顯示「❌ 3 次重試均失敗」；`sitemap.xml`／`feed.xml` 停喺 2026-12-04（`<lastmod>` 12-04、feed `lastBuildDate` 12-04）；`news-data.json` 正常但 sitemap/feed 冇重建。<!-- project: github.com/jyonline0604/website -->
+- **根因**：① `update_data.py` 嘅 `fetch_rss()` 撞 CoinDesk RSS 429 → `retry_on_failure` 最後一次 `raise` → 例外昇出 → 成個 script 崩潰 → `generate_sitemap.py`／`generate_rss.py` 根本冇機會行；② `yfinance` 模組長期缺失（1054 次錯誤）→ 股票／期貨／債券報價全部用舊數據。<!-- project: github.com/jyonline0604/website -->
+- **修復**：`fetch_rss` 加 `try/except` 逐源隔離；`pip install --break-system-packages yfinance`；手動重跑 `update_data.py` + `generate_sitemap.py` + `generate_rss.py` → 新聞 20 條、財經 8 條、sitemap/feed lastmod 已更新到 2026-12-06。<!-- project: github.com/jyonline0604/website -->
+- **教訓**：外部源失敗要逐源隔離；每日數據 job 嘅驗證要連 sitemap/feed lastmod 一齊睇，唔可以淨係睇 JSON 有冇更新。<!-- project: github.com/jyonline0604/website -->

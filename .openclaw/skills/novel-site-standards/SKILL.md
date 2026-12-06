@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.207
+version: 2.9.208
 ---
 
 >
@@ -1891,3 +1891,10 @@ rebuild_job "中午簡報 12:55"
 - **現行交付核對口徑（三重）**：① cron receipt `status` + `delivery_attempt_state`（`started`／`completed`）；② `delivery_queue_entries`（status=completed + acknowledgedAt）；③ **Telegram 出站真證據 = Telegram direct session transcript**：`~/.openclaw/agents/main/agent/openclaw-agent.sqlite` → 表 `session_windows`（`session_key='agent:main:telegram:direct:5344443732'`）攞 `session_id` → 表 `session_transcript_fts` 查 `role='assistant'` 嘅出站內容。⚠️ 兩個坑：`session_id` 係 UUID、**唔含** "telegram" 字串，所以唔可以直接 `WHERE session_id LIKE '%telegram%'`（會 0 命中），一定要經 `session_windows` join；FTS `timestamp` 係 **epoch ms**（唔係日期字串），要用 `timestamp >= 1796371200000` 咁樣比。<!-- project: github.com/jyonline0604/website -->
 - **實測驗證（12-05）**：今日 17:55:58 傍晚簡報、17:17:48 7 日空窗根因報告、17:01:31 中午簡報三條出站喺 transcript 內真實存在，同 `delivery_queue_entries` completed+ack @17:55:58 對得上。<!-- project: github.com/jyonline0604/website -->
 - **同步更新**：canonical `docs/heartbeat-checklist.md` 已改寫「判斷交付」一段，並已跑 `scripts/sync_heartbeat_scratch.sh` 同步入 heartbeat job `9dc7d6c3` scratch（9326 bytes，內容一致）。<!-- project: github.com/jyonline0604/website -->
+
+---
+
+## 2026-12-06 更新
+- **新增事實（主機重開機 → 補跑嘅 agentTurn job 仍會零交付）**：2026-12-06 08:34:11 主機重開機（unattended-upgrade shutdown，唔係閘道崩潰；systemd user unit 正常拉起新 PID、NRestarts=0）→ `27d54b55` 早上簡報錯過 08:15 時段、08:38 自動補跑時 agent **用錯 apply_patch 格式**（`The first line of the patch must be '*** Begin Patch'`）→ run `outcome=error`、receipt `st=error / del=not-started` → **零交付**。手動 `openclaw cron run` 補跑後（08:41:49→08:44:11）`del=started`、Telegram transcript 08:44:08 出站 → 交付恢復。<!-- project: github.com/jyonline0604/website -->
+- **判斷要點**：閘道復原後「自動補跑」**唔等於**已交付；補跑嘅 run 一樣可以撞工具格式錯誤而零交付。**必須**逐個核對 receipt `delivery_attempt_state` + Telegram direct transcript 出站 + `delivery_queue_entries` completed+ack。<!-- project: github.com/jyonline0604/website -->
+- **結構性教訓**：`apply_patch` 格式錯誤會令成個 agentTurn run 直接 error、**唔重試、零交付**。與 2026-11-12「靠文字警告模型唔會聽，要用結構減少犯錯機會」一致 → 簡報 job 應移除 `apply_patch` 權限（改用 exec/write/edit），並同步 `scripts/cron-guardian.sh` 模板（改 live job 必須同步改模板，否則下次重建還原）。<!-- project: github.com/jyonline0604/website -->

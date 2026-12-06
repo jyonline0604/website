@@ -178,3 +178,9 @@
 - **修復**：改成逐個 workflow 查 `actions/workflows/{id}/runs?per_page=1`，只睇**最新一次** run：status != completed（仲喺度跑）→ 唔算失敗；conclusion == failure → WARN。咁就反映**當前狀態**，修好後自動轉綠。<!-- project: github.com/jyonline0604/website -->
 - **額外加固**：巡檢本身查詢失敗（API 錯誤／token 失效）唔可以靜靜當「冇失敗」報綠 → 改為輸出 `ERR|查詢失敗` 並標 WARN（「巡檢失效 = 盲點」）。<!-- project: github.com/jyonline0604/website -->
 - **教訓**：① **狀態類巡檢要反映「當前」而唔係「近段時間發生過」** —— 否則修好之後個警告唔會消失（誤報會訓練人忽略警告）。② **巡檢工具自己失效時要報出嚟**，唔可以靜靜當綠（假綠比冇檢查更危險）。<!-- project: github.com/jyonline0604/website -->
+
+### 🔴 #20 - 中午簡報 12:55 零交付（模型冇出 final text）→ 已用結構性備援送達（2026-12-06 13:17:55）
+- **症狀**：`66957fcc` 中午簡報 12:55 輪 receipt `st=ok / del=not-started`（12:55:00→13:03:32），Telegram 12:00 後無出站 → 大肥喵收唔到中午簡報。手動 `openclaw cron run` 補跑（13:10:26→13:13:50）撞 `err=⚠️ Exec failed`，只有失敗通知出站（13:13:52）。
+- **根因**：該 run 喺 transcript 內**完全冇 assistant 最終訊息**（只有 12:55:09 嗰條 user 觸發訊息）→ 最終回覆為空 → announce 冇內容可派 → 零交付。屬「模型跑完 tool calls 但冇出 final text」類失敗，與 2026-11-19 中午簡報空回覆同類。
+- **修復**：新增 `scripts/midday_briefing_fallback.sh`（結構性備援，**唔經模型**：digest + 網站 + 系統 + cron + Dropbox state + 三倉 git + `[LOOP_STATUS: OK]`），用一次性 cron job（`--command` + `--announce --channel telegram --to 5344443732`）派送 → **13:17:55 Telegram 出站、delivery queue completed+ack**。
+- **教訓**：① 交付核對要三樣一齊睇：receipt `delivery_attempt_state` + `delivery_queue_entries` completed/ack + Telegram transcript 出站（單獨一個唔夠）。② 簡報類 agentTurn job 必須有**唔經模型**嘅備援派送路徑，因為模型層任何一環出事都會零交付，而手動 `cron run` 補跑都可能再失敗。③ `cron add --at ... --command ... --announce --to <chatId>` 係可靠的即時派送手段（command payload 唔會 tool fail）。

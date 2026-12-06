@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.213
+version: 2.9.214
 ---
 
 >
@@ -1947,3 +1947,9 @@ rebuild_job "中午簡報 12:55"
 - **新增事實（改 live cron job 必須同步 guardian 模板）**：`scripts/cron-guardian.sh` 內嵌三個簡報 job 嘅完整 message heredoc。改 live job 而唔改模板 → 下次 job 缺失重建時會**還原舊 prompt**（今次 2026-12-06 已兩邊同步，並用程式比對 **template == live job message 完全一致**）。<!-- project: github.com/jyonline0604/website -->
 - **驗證要點**：`openclaw cron edit` 會**重置未指定欄位** → 必須帶齊 model／fallbacks／timeout-seconds／tools／message，編輯後**逐項 diff** 現況（model/fallbacks/timeoutSeconds/schedule/delivery/sessionTarget/agentId/enabled 應全部 SAME，只 message + toolsAllow 變）。實測新 prompt：手動 `openclaw cron run` → **dur=51.244s（vs 之前 512s）、status=ok、delivery=started**、Telegram 出站乾淨可讀零 JSON。<!-- project: github.com/jyonline0604/website -->
 - **通用教訓**：**資料收集要「先喺 script 層解析好」** —— 唔好叫模型自己去消化大份 raw 輸出再整理，模型會直接貼落報告。**prompt 禁令有用但遠不及「根本冇機會犯錯嘅結構」**，兩者都要做。<!-- project: github.com/jyonline0604/website -->
+
+---
+
+## 2026-12-06 更新（6）
+- **新增事實（結構性備援唔可以無條件報綠）**：`scripts/midday_briefing_fallback.sh`（唔經模型嘅零交付補送）原本**無論實際狀態如何都硬印** `[LOOP_STATUS: OK]` + 全綠 `LOOP_DAILY` —— 就算有 job error／網站掛咗都報綠。**喺「零交付補送」呢個場景撒謊最傷**：用戶本來就已經收唔到正常簡報，補送嚟嘅又係假綠 → 完全失去「當作可靠資訊來源」嘅價值。**依家按實測值計**：網站 HTTP、cron errs 合計、git 髒檔／未推送、Dropbox state 齊全；`LOOP_DAILY` 加 `Cron`／`Git` 兩個維度。實測：正常 → WARN+Git⚠️；`CODE=000` 模擬網站掛 → WARN+網站⚠️。<!-- project: github.com/jyonline0604/website -->
+- **通用教訓**：**任何「唔經模型」嘅結構性輸出（fallback／watchdog／補送）都必須自己實測狀態**，唔可以硬印 OK —— 因為呢類輸出冇模型幫你把關，hardcode 嘅綠燈就係假綠。<!-- project: github.com/jyonline0604/website -->

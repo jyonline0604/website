@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.209
+version: 2.9.210
 ---
 
 >
@@ -1905,3 +1905,15 @@ rebuild_job "中午簡報 12:55"
 - **新增事實（單一外部源 429 會炸斷成條每日新聞 pipeline）**：`update_data.py` 嘅 `fetch_rss()` 用 `retry_on_failure`（最後一次 `raise`）→ CoinDesk RSS 撞 HTTP 429 時例外直接昇出 → 成個 script 崩潰 → `scripts/news-backup-cron.sh`（10:10／16:10 system cron）3 次重試全失敗 → **連 `generate_sitemap.py`／`generate_rss.py` 都冇行到** → `sitemap.xml`／`feed.xml` 停喺 2026-12-04。**修復**：`fetch_rss` 用 `try/except` 逐源隔離（單源失敗只略過嗰個源）。<!-- project: github.com/jyonline0604/website -->
 - **新增事實（yfinance 長期缺失）**：`yfinance` 模組冇裝過 → 股票／期貨／債券報價（oil_wti／oil_brent／us10y／us2y／us30y／sp500 等）全部 fallback 用舊數據，news-backup log 累計 1054 次 `No module named 'yfinance'`。**修復**：`python3 -m pip install --break-system-packages yfinance`（Debian/Ubuntu PEP 668 限制要用 `--break-system-packages`）→ 重跑後錯誤消失。<!-- project: github.com/jyonline0604/website -->
 - **驗證要點**：每日數據 job 成功標準要**連 `sitemap.xml` 嘅 `<lastmod>` 同 `feed.xml` 嘅 `<lastBuildDate>` 一齊核**，唔可以淨係睇 JSON 檔更新時間（本次就係靠 sitemap 停 2 日先發現成條 pipeline 死咗）。<!-- project: github.com/jyonline0604/website -->
+
+---
+
+## 2026-12-06 更新（3）
+- **新增事實（GitHub Actions 上游步驟失敗 → 下游索引／SEO 提交被 skip）**：`每日自動更新數據`（`.github/workflows/update-data.yml`）runs #441～#444（12-04～12-05）全部紅，步驟 5「執行更新腳本」失敗（CoinDesk RSS 429 → `fetch_rss` 例外昇出 → script 崩潰）。**更嚴重嘅係結構性 bug**：該步驟失敗 → GitHub 自動 skip 後面「檢查是否有變更」+「提交更新」→ `sitemap.xml`／`feed.xml` 凍結停喺 12-04。同 chat-worker 2026-10-28 同一類。**house pattern（已定，兩個 workflow 一致）**：失敗步驟 `continue-on-error: true` + 步驟加 `id` → 後續步驟 `if: always()` → **最後加一個「結果匯報」步驟**（睇 `steps.<id>.outcome` 決定 run 紅綠 + `::error::` 標註）。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（CI push 撞本地自動 push）**：本地 repo 每 30 分鐘有一次自動 push（心跳巡檢），CI 檢出到 push 之間好易撞新 commit → `git push` 直接 `failed to push some refs`。**修法**：`git pull --rebase --autostash origin main`（失敗就 fallback `--no-rebase`，再失敗就 abort 合併保留本地改動）+ checkout `fetch-depth: 0`（rebase 需要完整 history，淺克隆會報 unrelated histories）。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（提交前要驗 JSON 完整）**：`update_data.py` 中途死機可能寫低半截 JSON，唔驗證就 commit 會將壞 JSON 推上線，feed/sitemap 讀到就爆。提交前逐個 `json.load()` 驗 `news-data.json`／`finance-news.json`／`finance-data.json`，唔有效就 `changed=false` 停止提交。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（空結果會清空既有資料）**：`update_finance_news()` 若所有 RSS 源都失敗 → `merged` 係空 list → 直接寫入會令 `finance-news.json` 由有內容變成 0 條（**網站財經新聞被清空**）。**修法**：空結果時保留舊數據唔覆寫。AI 新聞 `update_ai_news()` 本身有合併舊數據，冇呢個問題——**每個寫 JSON 嘅 function 都要獨立審視「空結果」路徑**。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（Dropbox txt 唔保證 UTF-8）**：`dropbox_volume7_sync.py` 用 `encoding='utf-8'` 硬讀 → CH2015 係 GBK/ANSI → `UnicodeDecodeError: 'utf-8' codec can't decode byte 0xa5 in position 11885` → **炸斷成個 `process_batch()`**（state 冇 save、index 冇重建、git 冇 push）→ 但 wrapper 唔理 exit code 照印「✅ 同步完成」→ `chapters-data.json` 停喺 num 2012、**靜靜漏章**。**修法**：`read_chapter_text()`（utf-8 → gb18030 → gbk → big5 → `errors='replace'` fallback）+ 逐章 try/except（單章失敗唔炸斷 batch）+ 失敗章節如實報數 + 一章都冇成功就 `sys.exit(1)`；wrapper 用 `PIPESTATUS` 睇真實 exit code。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（wrapper 唔可以唔睇 exit code 就印「✅ 完成」）**：呢個係 12-06 漏章完全冇人發現嘅**直接原因**。所有 wrapper（`dropbox-volume*-daily-sync.sh`、`news-backup-cron.sh` 等）都要 `set -o pipefail` + `PIPESTATUS[0]` + 失敗就非零 exit + 如實報錯。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（每日健康報告要涵蓋 GitHub Actions）**：之前淨係查本地 cron → update-data 連續 4 次紅完全冇人知。`scripts/health_report.sh` 已加「⚙️ GitHub Actions — 近 24h 失敗 run」（用 `actions/runs?status=failure` + Basic auth；注意 job logs 下載需要 admin 權限，普通 PAT 會 403，所以靠 runs API 而唔係 logs API），`LOOP_DAILY` 加 `Actions` 維度。<!-- project: github.com/jyonline0604/website -->
+- **驗證要點（改 workflow 一定要本地逐步模擬）**：用 `yaml.safe_load` 讀出每個 step 嘅 `run` body，逐個 `bash -n` 查語法，再喺本地 clone 逐個 step 執行（每個 step 當獨立 shell，同 GitHub 嘅 `bash -e {0}` 一致），驗證三個情境：① 更新腳本失敗 → 後續步驟**照樣執行**（唔會被 skip）；② JSON 損毀 → 唔會被 commit；③ 正常 → 提交成功。git rebase 抗 race 亦要實測（clone 兩個 remote、其中一個先 push、另一個再 commit + pull --rebase + push）。<!-- project: github.com/jyonline0604/website -->

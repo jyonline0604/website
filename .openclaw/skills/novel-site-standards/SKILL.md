@@ -1937,3 +1937,13 @@ rebuild_job "中午簡報 12:55"
 ## 2026-12-06 更新（4）
 - **新增事實（簡報零交付已有自動補送機制）**：新增 `scripts/briefing_delivery_watchdog.sh` + cron job `Briefing Delivery Watchdog`（`383d2f1f`，每 30 分鐘 `:13`/`:43`）→ 偵測 08:15／12:55／17:55 三個簡報 job 嘅 receipt **finished 但 `delivery_attempt_state` != started/completed**（即零交付）→ 即刻用 `scripts/midday_briefing_fallback.sh`（**唔經模型**）補送完整報告去 Telegram；正常時靜靜 exit 0。去重用 `state/briefing_watchdog_state.json`。**簡報零交付唔再需要人手介入**。
 - **教訓**：零交付唔應該靠人手發現 —— **用結構（watchdog + 唔經模型嘅備援）代替巡檢時的反應速度**；巡檢仍然要核實 Telegram 出站，但唔使再自己手動補跑。
+
+---
+
+## 2026-12-06 更新（5）
+- **新增事實（簡報唔可以貼 raw 指令輸出）**：2026-12-06 17:55 傍晚簡報 job 跑完 `openclaw cron list --json` 之後冇解析，就將 **39KB / 771 行 raw JSON 原文**貼咗入報告 → 用戶 Telegram 收到兩條超長訊息（#23716／#23717，開頭仲有個孤零零嘅 `200` = 同一條 exec 嘅 curl HTTP code）。**根因兩層**：① prompt 從來冇明文禁止「貼 raw 輸出」→ 模型有自由裁量權就會貼；② `cron list --json` 有 39KB（9 個 job 各帶完整 payload message，同 job 重複出現）→ 一次貼出嚟就爆。<!-- project: github.com/jyonline0604/website -->
+- **修復方式（house pattern）**：新增 `scripts/briefing_collect.sh` —— **喺 script 層就解析好**（cron 去重 + 一行一 job：時間／名／errs／last status、Dropbox V5/V6/V7 最後批次、三倉 git、線上 vs 本地章節、系統資源），輸出 **1661 bytes 全部可讀**（對比 raw JSON 39702 bytes / 771 行）；三個簡報 job（`27d54b55`／`66957fcc`／`f8b447b6`）message 改用 collector + 加明文禁令（❌ 唔准出現 JSON 片段；✅ cron 只寫一行一句）；`toolsAllow` 移除 `apply_patch`；`scripts/cron-guardian.sh` 模板同步。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（「status=ok」唔等於「已交付」）**：2026-12-06 12:55 中午簡報嗰輪 `status=ok` 但 `delivery_attempt_state=not-started`（dur=512.296s）→ **model 冇出 final text**，runtime 當 silent 靜靜 suppress → 用戶當時完全收唔到中午簡報（13:13 嗰輪補跑先報 `⚠️ Exec failed` dur=204.728s）。**核對簡報必須三樣齊睇**：`cron_run_receipts.status` + `delivery_attempt_state` + Telegram transcript 出站；淨係睇 status 會漏掉 silent 零交付。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（改 live cron job 必須同步 guardian 模板）**：`scripts/cron-guardian.sh` 內嵌三個簡報 job 嘅完整 message heredoc。改 live job 而唔改模板 → 下次 job 缺失重建時會**還原舊 prompt**（今次 2026-12-06 已兩邊同步，並用程式比對 **template == live job message 完全一致**）。<!-- project: github.com/jyonline0604/website -->
+- **驗證要點**：`openclaw cron edit` 會**重置未指定欄位** → 必須帶齊 model／fallbacks／timeout-seconds／tools／message，編輯後**逐項 diff** 現況（model/fallbacks/timeoutSeconds/schedule/delivery/sessionTarget/agentId/enabled 應全部 SAME，只 message + toolsAllow 變）。實測新 prompt：手動 `openclaw cron run` → **dur=51.244s（vs 之前 512s）、status=ok、delivery=started**、Telegram 出站乾淨可讀零 JSON。<!-- project: github.com/jyonline0604/website -->
+- **通用教訓**：**資料收集要「先喺 script 層解析好」** —— 唔好叫模型自己去消化大份 raw 輸出再整理，模型會直接貼落報告。**prompt 禁令有用但遠不及「根本冇機會犯錯嘅結構」**，兩者都要做。<!-- project: github.com/jyonline0604/website -->

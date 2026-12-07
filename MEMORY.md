@@ -783,3 +783,10 @@ _最後更新：2026-09-06 14:36 HKT（瘦身版 v2：44k→約12k chars；舊�
 - **實測**：四情境全過 —— A 正常（真 DB 副本）0 出行／B 刪走今日 08:15 receipt → 正確偵測 `早上簡報 08:15@08:15(missed/no-run)`／C 重跑 → 0 出行（去重）／D 真 DB 現況 → 0 出行；`bash -n` 通過。<!-- project: github.com/jyonline0604/website -->
 - **已派送**：一次性 job `d3348a3a`（`主機 08:34 關機異常通知`，10:45 HKT，announce → telegram:5344443732）向大肥喵報告異常 + 澄清昨日歸因 + 問會唔會係人手/合蓋關機。<!-- project: github.com/jyonline0604/website -->
 - **同步**：SKILL v2.9.215 → **v2.9.216**（201421 bytes，四處 md5 唯一數 = 1）；`docs/heartbeat-checklist.md` 已加「poweroff ≠ reboot」+「歸因唔可以靠 keyword」+「時段錯過」三條規則並 `sync_heartbeat_scratch.sh` 同步入 job `9dc7d6c3` scratch（12197 bytes，驗證一致）。<!-- project: github.com/jyonline0604/website -->
+
+## 2026-12-07 11:00 OpenClaw 版本檢查 cron（75d65637）+ exec「still running」假訊號教訓
+- **結果**：`scripts/check-openclaw-version.sh` 執行成功（exit 0，11:01:36）→ 當前 `2026.12.3 (c690870)` → npm 最新 `2026.12.4` → **有新版本**；Telegram 通知經 `openclaw message send` CLI **成功發出**；`openclaw-version.json` 已刷新（11:02:09，`update_available: true`，history 加一行）。<!-- project: github.com/jyonline0604/website -->
+- **問題（自造）**：exec 介面回報 `Command still running ... times out in 29m50s`，但實際指令已經完成 —— 呢句係**介面帶唔到輸出嘅假象**。我信咗呢句，先後 kill 咗兩個 session 又重跑 4 次，浪費時間仲令用戶收到**重複 Telegram 通知**（我手動 `openclaw message send` 測試嗰次亦真係送咗出去）。
+- **正確做法**：exec 之後用 `await catalog.search("process poll")` 攞 callable 再 `poll`（`action:"poll"` + `sessionId`）→ 一次就攞到 `exitCode:0` + 完整 stdout（`=== OpenClaw 版本檢查 === ... 已發送 Telegram 通知（openclaw CLI）`）。只有 poll 顯示真係仲 running 先 kill 同重跑。
+- **已修正**：skill `openclaw-selfheal-ops` 加咗步驟 33a／33b（exec 假訊號處理 + `openclaw message send` 需 20 秒以上唔好當卡死）；已 cp 去 Second-brain 同 Max-backup 並 push 成功。`memory/2026-12-07.md` 亦已寫低教訓。
+- **教訓**：**任何有副作用嘅 script（會發訊息、會 push、會寫 state）跑完唔好因為「介面話仲 running」就重跑** —— 先 poll 收結果，重跑嘅唯一代價係用戶收重複通知。

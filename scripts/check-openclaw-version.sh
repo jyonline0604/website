@@ -29,17 +29,19 @@ echo "最新版本：$LATEST_VERSION"
 if [ -n "$CURRENT_VERSION" ] && [ "$CURRENT_VERSION" != "$LATEST_VERSION" ]; then
     echo "🎉 有新版本！"
     
-    # 發送 Telegram 通知
-    MESSAGE="🔔 【OpenClaw 版本通知】
-
-📌 當前版本：$CURRENT_VERSION_FULL
-🆕 最新版本：$LATEST_VERSION
-⏰ 檢查時間：$(date '+%Y-%m-%d %H:%M')
-
-，建議更新！"
-    # 2026-10-25 修復：cron 環境無 TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID -> 舊 curl 路徑由安裝以來從來冇發出過（版本通知一直要人手轉發）。
-    # 改用 openclaw CLI（與 send-briefing.sh 一致，憑證由 OpenClaw config 處理），curl 保留作後備。
-    if openclaw message send --channel telegram --target 5344443732 --message "$MESSAGE" > /dev/null 2>&1; then
+    # 2026-12-07 修正：每個版本每日只派一次 Telegram（之前 script 自己派 + cron announce 雙發 + 重試再加發 → 用戶收咗 5 條噪音）
+    STATE_FILE=/home/openclaw/.openclaw/workspace/.openclaw-version-notify-state.json
+    NOTIFY_KEY="${LATEST_VERSION}@$(date '+%Y-%m-%d')"
+    SKIP_SEND=0
+    if [ -f "$STATE_FILE" ] && grep -qF "$NOTIFY_KEY" "$STATE_FILE" 2>/dev/null; then
+        echo "ℹ️ 今日已就 $LATEST_VERSION 通知過（去重），跳過重複派送"
+        SKIP_SEND=1
+    fi
+    if [ "$SKIP_SEND" = "1" ]; then
+        : # 已於今日通知過，唔再重複派
+    elif [ "${VERSION_NOTIFY_DRYRUN:-0}" = "1" ]; then
+        echo "（DRYRUN：略過實際派送，唔寫 state）"
+    elif openclaw message send --channel telegram --target 5344443732 --message "$MESSAGE" > /dev/null 2>&1; then
         echo "已發送 Telegram 通知（openclaw CLI）"
     elif [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
         curl -s -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
@@ -49,6 +51,10 @@ if [ -n "$CURRENT_VERSION" ] && [ "$CURRENT_VERSION" != "$LATEST_VERSION" ]; the
         echo "已發送 Telegram 通知（curl 後備）"
     else
         echo "⚠️ Telegram 通知未送出（CLI 與 env 兩條路都失敗）"
+    fi
+    # 派送成功後先寫 state（DRYRUN / 去重都唔寫，避免測試污染真實去重）
+    if [ "$SKIP_SEND" != "1" ] && [ "${VERSION_NOTIFY_DRYRUN:-0}" != "1" ]; then
+        printf '%s\n' "$NOTIFY_KEY" >> "$STATE_FILE"
     fi
 else
     echo "✅ 版本已是最新"

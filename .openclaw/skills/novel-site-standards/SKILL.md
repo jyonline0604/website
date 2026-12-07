@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.215
+version: 2.9.216
 ---
 
 >
@@ -1961,3 +1961,11 @@ rebuild_job "中午簡報 12:55"
 - **新增事實（時效判斷唔好用固定小時數）**：原本 `age_h > 6` 令 **08:15 嗰輪超過 6 小時後永遠偵測唔到零交付** → 改為比較**本地日期**（`started.date() != now.date()`）。
 - **教訓（house pattern）**：① 派送類 script 上線前必須做**三情境實測**：正常 → 0 行輸出／應該觸發 → 有輸出／重複執行 → 0 行（去重）；唔可以只測「有冇輸出」。② **command payload 嘅 stdout/stderr 都係報告內容** → 診斷 script 要 `2>/dev/null` + 所有可能路徑都要 try/except（唔好假設變數已賦值）。③ 去重 state 檔只應喺真有新項目時寫入。④ 時效判斷用「本地日期」而唔係固定小時數。
 - **驗證**：三情境實測全過（正常靜默 0 行／模擬零交付正確偵測／同一 run 重跑 0 行）；另加 `WD_STATE_DB` 環境變數方便用 test DB 驗證。已派送更正說明到大肥喵 Telegram（22:08:36）。
+
+---
+
+## 2026-12-07 更新（1）
+- **新增事實（watchdog 只捉「零交付」捉唔到「時段錯過」）**：`scripts/briefing_delivery_watchdog.sh` 原本只喺「有 receipt row 但 `delivery_attempt_state` 唔係 started/completed」先補送。**但主機關機／job 漏跑嗰種情況，今日完全冇 receipt row → 舊版會靜靜 skip → 簡報無聲消失**（2026-12-06 08:15 零交付就係咁：主機 07:34 poweroff，該時段 job 根本冇跑過）。**修法**：新增「時段錯過」偵測 —— 時段過咗 `GRACE_MIN=12` 分鐘之後，如果今日完全冇 receipt row → 當 missed，`key = jid@miss-YYYY-MM-DD` 補送；另加 `STUCK_MIN=90` 處理「有 row 但一直未 finish」。去重 key 分兩類（`jid@s_ms` 零交付／`jid@miss-日期` 錯過／`jid@stuck-s_ms` 卡住），互唔干擾。
+- **新增事實（2026-12-06 08:34 歸因錯，今次修正）**：12-06 記錄「主機重開機 = systemd unattended-upgrade 自動重啟」—— **錯**。2026-12-07 08:34 同一模式再出現，實測：`Unattended-Upgrade::Automatic-Reboot` 仍然係註釋（=false）、**無 `/var/run/reboot-required`**、systemd timers／user crontab／`/etc/cron.d` 全部無 poweroff/reboot 排程 → 排除 unattended-upgrades。實際係 **`systemd-logind` 收到 poweroff 指令**（journal：`The system will power off now!` → `System is powering down.`），同時有 GUI session 登出（`Session 3 logged out`）。同日 12-06 07:34 都係同一條 logind 路徑。**注意**：呢個係「poweroff」而唔係「reboot」；`unattended-upgrades.service`（Description=`Unattended Upgrades Shutdown`）只係喺關機時**延遲**關機去跑升級，唔係發起者 —— 唔好因為 journal 見到 `unattended-upgrades` 就歸因畀佢。
+- **通用教訓（house pattern）**：① **「有冇 run」同「有冇交付」係兩件事，兩樣都要偵測** —— 只捉零交付會漏掉「根本冇跑過」嗰類靜默失敗；時段型 job 一定要同時支援「零交付」+「時段錯過」+「卡住未 finish」三種失敗態。② **歸因唔可以靠 keyword**：journal 見到 `unattended-upgrades` 就歸因畀 apt 係典型誤判；必須逐項排除（設定值、reboot-required 檔、timer/crontab 排程）先落錘。③ **poweroff ≠ reboot**：log 有 `poweroff.target` 就係全機關機（會斷排程），唔可以當成重啟。
+- **驗證**：四情境實測全過 —— A 正常（真 DB 副本）0 出行／B 刪走今日 08:15 receipt → 正確偵測 `早上簡報 08:15@08:15(missed/no-run)`／C 同一狀態重跑 → 0 出行（去重）／D 真 DB 現況 → 0 出行；`bash -n` 語法檢查通過；`2>/dev/null` 靜音保留。<!-- project: github.com/jyonline0604/website -->

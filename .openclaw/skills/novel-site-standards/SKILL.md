@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.216
+version: 2.9.217
 ---
 
 >
@@ -1969,3 +1969,8 @@ rebuild_job "中午簡報 12:55"
 - **新增事實（2026-12-06 08:34 歸因錯，今次修正）**：12-06 記錄「主機重開機 = systemd unattended-upgrade 自動重啟」—— **錯**。2026-12-07 08:34 同一模式再出現，實測：`Unattended-Upgrade::Automatic-Reboot` 仍然係註釋（=false）、**無 `/var/run/reboot-required`**、systemd timers／user crontab／`/etc/cron.d` 全部無 poweroff/reboot 排程 → 排除 unattended-upgrades。實際係 **`systemd-logind` 收到 poweroff 指令**（journal：`The system will power off now!` → `System is powering down.`），同時有 GUI session 登出（`Session 3 logged out`）。同日 12-06 07:34 都係同一條 logind 路徑。**注意**：呢個係「poweroff」而唔係「reboot」；`unattended-upgrades.service`（Description=`Unattended Upgrades Shutdown`）只係喺關機時**延遲**關機去跑升級，唔係發起者 —— 唔好因為 journal 見到 `unattended-upgrades` 就歸因畀佢。
 - **通用教訓（house pattern）**：① **「有冇 run」同「有冇交付」係兩件事，兩樣都要偵測** —— 只捉零交付會漏掉「根本冇跑過」嗰類靜默失敗；時段型 job 一定要同時支援「零交付」+「時段錯過」+「卡住未 finish」三種失敗態。② **歸因唔可以靠 keyword**：journal 見到 `unattended-upgrades` 就歸因畀 apt 係典型誤判；必須逐項排除（設定值、reboot-required 檔、timer/crontab 排程）先落錘。③ **poweroff ≠ reboot**：log 有 `poweroff.target` 就係全機關機（會斷排程），唔可以當成重啟。
 - **驗證**：四情境實測全過 —— A 正常（真 DB 副本）0 出行／B 刪走今日 08:15 receipt → 正確偵測 `早上簡報 08:15@08:15(missed/no-run)`／C 同一狀態重跑 → 0 出行（去重）／D 真 DB 現況 → 0 出行；`bash -n` 語法檢查通過；`2>/dev/null` 靜音保留。<!-- project: github.com/jyonline0604/website -->
+
+## 2026-12-07 更新（2）
+- **新增事實（exec「Command still running」係假訊號，唔可以信）**：code mode 嘅 exec 對部分指令會回報 `Command still running ... times out in 29m50s`，但實際上指令已經完成並 exit 0 —— 呢個係**介面帶唔到輸出**嘅假象。**處理方法**：exec 之後用 `await catalog.search("process poll")` 攞返 callable，再 `poll`（`action:"poll"` + `sessionId`）一次就攞到 `exitCode` 同完整 stdout。**只有 poll 顯示真係仲 running 先 kill 同重跑** —— 見到「still running」就重跑有副作用嘅 script（會發 Telegram 通知、會 push git、會寫 state）會令用戶收到重複通知。
+- **新增事實（`openclaw message send` 需時）**：經 CLI 發 Telegram 訊息通常要 20 秒以上先返回，唔好當佢卡死而殺咗重發。
+- **實測**：2026-12-07 11:00 OpenClaw 版本檢查 cron（`75d65637`）—— `scripts/check-openclaw-version.sh` exit 0，當前 2026.12.3 → 最新 2026.12.4，通知成功發出，`openclaw-version.json` 已刷新。<!-- project: github.com/jyonline0604/website -->

@@ -790,3 +790,7 @@ _最後更新：2026-09-06 14:36 HKT（瘦身版 v2：44k→約12k chars；舊�
 - **正確做法**：exec 之後用 `await catalog.search("process poll")` 攞 callable 再 `poll`（`action:"poll"` + `sessionId`）→ 一次就攞到 `exitCode:0` + 完整 stdout（`=== OpenClaw 版本檢查 === ... 已發送 Telegram 通知（openclaw CLI）`）。只有 poll 顯示真係仲 running 先 kill 同重跑。
 - **已修正**：skill `openclaw-selfheal-ops` 加咗步驟 33a／33b（exec 假訊號處理 + `openclaw message send` 需 20 秒以上唔好當卡死）；已 cp 去 Second-brain 同 Max-backup 並 push 成功。`memory/2026-12-07.md` 亦已寫低教訓。
 - **教訓**：**任何有副作用嘅 script（會發訊息、會 push、會寫 state）跑完唔好因為「介面話仲 running」就重跑** —— 先 poll 收結果，重跑嘅唯一代價係用戶收重複通知。
+
+## 2026-12-07 兩宗事故：heartbeat 自造 timeout + 版本檢查雙重派送
+- **heartbeat-main 連續 5 輪 600 秒 timeout（09:27／09:37／09:48／10:03／10:33）** → `consecutiveErrors=5`。根因係心跳回合做咗深度調查（journald / root cause / 改 script / 四情境實測），撞硬上限。**重申 2026-11-14 教訓：心跳只做「ops-snapshot + 一次核驗 + 結論」；查 journald、改 script、做實測一律留普通 turn。** 下一輪成功即自然清零。<!-- project: github.com/jyonline0604/website -->
+- **版本檢查 `75d65637` 雙重派送**：script 自己 `openclaw message send` + cron `announce` → 有新版本必雙發；今日 11:00 輪又撞 600s timeout（模型寫 `tools.exec(...)` ReferenceError）→ 重試再發 → 用戶收咗 5 條噪音。**待修**：script 加每日去重 state ＋ job message 禁止 session-start-report。<!-- project: github.com/jyonline0604/website -->

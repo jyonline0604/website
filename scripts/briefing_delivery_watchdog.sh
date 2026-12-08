@@ -81,4 +81,6 @@ fi
 
 echo "⚠️ **簡報交付失敗偵測 → 自動補送**（$NEED）"
 echo
+BRIEF_LABEL=$(printf '%s' "$NEED" | cut -d'@' -f1 | cut -d' ' -f1)
+export BRIEF_LABEL
 bash "$WS/scripts/midday_briefing_fallback.sh"

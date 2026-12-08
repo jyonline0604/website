@@ -5,7 +5,7 @@
 set -u
 WS=/home/openclaw/.openclaw/workspace
 cd "$WS"
-echo "🌤️ **中午簡報 · $(TZ=Asia/Hong_Kong date '+%Y-%m-%d %H:%M') HKT**"
+echo "🌤️ **${BRIEF_LABEL:-中午簡報} · $(TZ=Asia/Hong_Kong date '+%Y-%m-%d %H:%M') HKT**"
 echo
 echo '📰 天氣／交通 digest：'
 if [ -x scripts/generate-briefing-full-v5.py ] || [ -f scripts/generate-briefing-full-v5.py ]; then

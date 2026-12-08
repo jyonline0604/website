@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.217
+version: 2.9.218
 ---
 
 >
@@ -1974,3 +1974,11 @@ rebuild_job "中午簡報 12:55"
 - **新增事實（exec「Command still running」係假訊號，唔可以信）**：code mode 嘅 exec 對部分指令會回報 `Command still running ... times out in 29m50s`，但實際上指令已經完成並 exit 0 —— 呢個係**介面帶唔到輸出**嘅假象。**處理方法**：exec 之後用 `await catalog.search("process poll")` 攞返 callable，再 `poll`（`action:"poll"` + `sessionId`）一次就攞到 `exitCode` 同完整 stdout。**只有 poll 顯示真係仲 running 先 kill 同重跑** —— 見到「still running」就重跑有副作用嘅 script（會發 Telegram 通知、會 push git、會寫 state）會令用戶收到重複通知。
 - **新增事實（`openclaw message send` 需時）**：經 CLI 發 Telegram 訊息通常要 20 秒以上先返回，唔好當佢卡死而殺咗重發。
 - **實測**：2026-12-07 11:00 OpenClaw 版本檢查 cron（`75d65637`）—— `scripts/check-openclaw-version.sh` exit 0，當前 2026.12.3 → 最新 2026.12.4，通知成功發出，`openclaw-version.json` 已刷新。<!-- project: github.com/jyonline0604/website -->
+
+---
+
+## 2026-12-07 更新（3）
+- **新增事實（零交付新型失敗：`Repetitive output stopped`）**：2026-12-08 08:15 早上簡報 `27d54b55` → receipt `st=error / del=not-started`，error = `Repetitive output stopped. Shorten or rephrase your request before retrying.` —— **模型輸出被判「重複」而中途攔截**（唔係 tool error、唔係 timeout、唔係主機關機）。Telegram 只有一條 `Automation "早上簡報 08:15" failed Cause: unknown`，簡報正文完全冇派送。**watchdog 09:08 輪成功補送（09:09:27 Telegram 出站確認）** → 結構性備援機制喺真實零交付下運作正常。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（watchdog 手動跑會誤寫去重 state key）**：手動 `bash scripts/briefing_delivery_watchdog.sh` 做診斷 → 腳本**照樣寫入** `state/briefing_watchdog_state.json` → 真正排程輪會以為「已補送過」而靜默跳過（08:34 診斷 → 09:04 輪 `del=not-started` 靜默零補送）。**修法**：診斷跑完必須清走嗰條 key（本次已清，09:08 輪成功補送）。**教訓：手動跑 watchdog ≠ 已派送；診斷用 `WD_STATE_DB` 指向副本 DB 避免污染真實去重 state。**<!-- project: github.com/jyonline0604/website -->
+- **新增事實（fallback 標題唔可以硬編碼）**：`scripts/midday_briefing_fallback.sh` 原本硬印「**中午簡報 · <時間>**」→ 早上／傍晚零交付補送會錯標時段（今次 09:09 補送內容係晨間簡報但標題寫「中午簡報」）。**修法**：標題改用 `${BRIEF_LABEL:-中午簡報}`，由 watchdog 由 job 名推導（`早上簡報`／`中午簡報`／`傍晚簡報`）再 export。**實測**：零交付路徑 → 標題「早上簡報」；「時段錯過」路徑 → 標題「早上簡報」；重跑去重 0 出行；真 DB 現況 0 出行。<!-- project: github.com/jyonline0604/website -->
+- **第三次朝早主機重開機**：2026-12-08 09:01:26（`uptime -s`），連同 12-06 07:34、12-07 08:34（間隔唔規律）。**實測後果**：watchdog 08:43 輪錯過 → 零交付補送窗口延後約 26 分鐘（仍補到，但延遲）。<!-- project: github.com/jyonline0604/website -->

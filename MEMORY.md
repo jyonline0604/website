@@ -799,3 +799,4 @@ _最後更新：2026-09-06 14:36 HKT（瘦身版 v2：44k→約12k chars；舊�
 - **一次性通知 payload 檔必須放 /tmp（2026-12-07 13:02 事故）**：派送 job 引用 workspace 內嘅臨時檔，但該檔喺派送前被清理 → job 失敗並派兩條錯誤噪音去 Telegram。修法：payload 檔放 `/tmp/oc-notice/`；**清理 payload 檔必須等 receipt 顯示 finished + delivered 之后**。<!-- project: github.com/jyonline0604/website -->
 - **08:15 簡報零交付（新型失敗：`Repetitive output stopped`）**：12-08 08:15 早上簡報模型輸出被判重複而中途攔截 → `st=error / del=not-started` → **watchdog 09:08 補送成功並於 09:09:27 出站確認**。同時發現 **watchdog 手動跑會誤寫去重 state key** → 令真正排程輪以為已補送而靜默（已修：診斷後清 key）。<!-- project: github.com/jyonline0604/website -->
 - **第三次朝早主機重開機（12-08 09:01:26）**，連同 12-06 07:34、12-07 08:34；後果係 watchdog 08:43 輪錯過 → 補送延後 26 分鐘。<!-- project: github.com/jyonline0604/website -->
+- **fallback 標題修正（12-08 09:14）**：`midday_briefing_fallback.sh` 標題改用 `${BRIEF_LABEL:-中午簡報}`，watchdog 由 job 名推導時段名 → 補送唔再錯標「中午簡報」。SKILL v2.9.218，四處一致。<!-- project: github.com/jyonline0604/website -->

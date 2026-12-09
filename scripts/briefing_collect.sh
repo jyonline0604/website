@@ -51,8 +51,8 @@ print("  總數 %d | errs 合計 %d" % (len(seen), sum(( (j.get("state") or {}).
 printf '%s\n' "=== System cron（非註釋行數）==="
 printf '  %s 行\n' "$(crontab -l 2>/dev/null | grep -vc '^#' || echo 0)"
 
-printf '%s\n' "=== Dropbox（V5/V6/V7；V4 已退役唔准執行）==="
-for v in 5 6 7; do
+printf '%s\n' "=== Dropbox（V5/V6/V8 進行中；V4 已退役、V7 已完成唔准執行）==="
+for v in 5 6 8; do
   f="$WS/.dropbox-sync/volume${v}_state.json"
   if [ -f "$f" ]; then
     python3 -c "
@@ -70,7 +70,7 @@ except Exception:
 done
 
 printf '%s\n' "=== 同步日誌尾 ==="
-for v in 5 6 7; do
+for v in 5 6 8; do
   printf '  V%s: %s\n' "$v" "$(tail -1 "$WS/logs/dropbox-volume${v}-sync.log" 2>/dev/null | tr -d '\n' | cut -c1-110 || echo '（無日誌）')"
 done
 

@@ -146,10 +146,10 @@ rebuild_job() {
 📋 執行步驟（**只做 1-2 次 exec**，所有外部指令加 `timeout 20` 保護）：
 1. 一次 exec 執行 `bash scripts/briefing_collect.sh` → stdout 係**已解析好嘅可讀摘要**
    （網站 HTTP／磁碟／記憶體／uptime／cron 一行一 job 摘要／system cron 行數／
-   Dropbox V5/V6/V7 最後批次／三倉 git／線上 vs 本地章節數）。約 8 秒，輸出 < 3KB。
+   Dropbox V5/V6/V8 最後批次／三倉 git／線上 vs 本地章節數）。約 8 秒，輸出 < 3KB。
 2. 從上面輸出整理成報告 —— **只准寫可讀文字，唔准貼任何 raw 輸出**（見下面禁令）。
 3. 如需額外細節，最多再讀 1-2 個檔案。
-4. 檢查 Dropbox state：.dropbox-sync/volume5_state.json、volume6_state.json、volume7_state.json vs assets/chapters-data.json 章節數。分歧 → 自動修復並 git commit。
+4. 檢查 Dropbox state：.dropbox-sync/volume5_state.json、volume6_state.json、volume8_state.json vs assets/chapters-data.json 章節數。分歧 → 自動修復並 git commit。
 5. 有 consecutiveErrors>0 → 報告根因；可用 openclaw cron edit 調整（timeout-seconds 或精簡 message）。
 6. git 未推送 commit → 自動 git push。
 
@@ -157,7 +157,7 @@ rebuild_job() {
 
 1. 網站狀態：檢查 https://kofhk.com 是否正常回傳 200
 2. 系統健康：磁碟用量、記憶體、運行時間
-3. Dropbox 同步狀態：Volume 5/6/7 最後執行結果（Volume 4 已於 2026-10-02 退役，**唔准**執行 dropbox-volume4-daily-sync.sh 或任何 V4 腳本；state 分歧只處理 V5/V6/V7）
+3. Dropbox 同步狀態：Volume 5/6/8 最後執行結果（Volume 4 已於 2026-10-02 退役、Volume 7 已於 2026-12-09 完成，**唔准**執行任何 V4／V7 腳本；state 分歧只處理 V5/V6/V8）
 4. 今日 cron 排程一覽
 5. 已知問題追蹤
 
@@ -182,7 +182,7 @@ rebuild_job() {
 **正確做法**：用 `scripts/briefing_collect.sh`（已內建解析），輸出 < 3KB、全部係可讀摘要。
 
 ⚠️ 檢查 cron 狀態必須用 exec 執行 `openclaw cron list --json` 或 `crontab -l`，**絕對唔好用 cron tool**（isolated session 有 scoping，會誤判其他 jobs 消失）。
-⚠️ 以下係 system cron（crontab -l），唔會出現喺 OpenClaw cron list：記憶備份 08:00/20:00、Volume 5/6 Dropbox 11:00、Volume 7 11:30、財經 10:00/16:00、AQHI 10:00/16:00、新聞備份 10:10/16:10、cron-guardian 09:30/21:30、Dropbox token 續期每 3 小時、OpenClaw 版本檢查 11:00、自動記憶 23:00 —— 見到佢哋喺 crontab 就係正常，**唔係消失**！
+⚠️ 以下係 system cron（crontab -l），唔會出現喺 OpenClaw cron list：記憶備份 08:00/20:00、Volume 5/6 Dropbox 11:00、Volume 8 12:00（V7 已完成、V4 已退役）、財經 10:00/16:00、AQHI 10:00/16:00、新聞備份 10:10/16:10、cron-guardian 09:30/21:30、Dropbox token 續期每 3 小時、OpenClaw 版本檢查 11:00、自動記憶 23:00 —— 見到佢哋喺 crontab 就係正常，**唔係消失**！
 - 2026-11-01 起 system cron 簡報（send-briefing.sh）已退役，天氣 digest 併入早上/傍晚簡報；**唔好再報告「雙軌簡報」問題**
 
 ⚠️ 執行方式（2026-11-11 修正）：code mode 入面只有直接注入嘅全域，exec 要寫 exec({command: ...}) 或用 shell 腳本；**唔好寫 tools.exec(...)**（會 ReferenceError，令成個 run 白撞到 LLM idle timeout）。
@@ -215,10 +215,10 @@ EOF
 📋 執行步驟（**只做 1-2 次 exec**，所有外部指令加 `timeout 20` 保護）：
 1. 一次 exec 執行 `bash scripts/briefing_collect.sh` → stdout 係**已解析好嘅可讀摘要**
    （網站 HTTP／磁碟／記憶體／uptime／cron 一行一 job 摘要／system cron 行數／
-   Dropbox V5/V6/V7 最後批次／三倉 git／線上 vs 本地章節數）。約 8 秒，輸出 < 3KB。
+   Dropbox V5/V6/V8 最後批次／三倉 git／線上 vs 本地章節數）。約 8 秒，輸出 < 3KB。
 2. 從上面輸出整理成報告 —— **只准寫可讀文字，唔准貼任何 raw 輸出**（見下面禁令）。
 3. 如需額外細節，最多再讀 1-2 個檔案。
-4. 檢查 Dropbox state：.dropbox-sync/volume5_state.json、volume6_state.json、volume7_state.json vs assets/chapters-data.json 章節數。分歧 → 自動修復並 git commit。
+4. 檢查 Dropbox state：.dropbox-sync/volume5_state.json、volume6_state.json、volume8_state.json vs assets/chapters-data.json 章節數。分歧 → 自動修復並 git commit。
 5. 有 consecutiveErrors>0 → 報告根因；可用 openclaw cron edit 調整（timeout-seconds 或精簡 message）。
 6. git 未推送 commit → 自動 git push。
 
@@ -226,7 +226,7 @@ EOF
 1. 網站狀態（HTTP）
 2. 系統健康（磁碟／記憶體／uptime）
 3. 今日 OpenClaw cron 排程一覽（**一行一句，唔准貼 JSON**）
-4. Dropbox V5/V6/7 最後批次（V4 已退役，唔准執行）
+4. Dropbox V5/V6/8 最後批次（V4 已退役、V7 已完成，唔准執行）
 5. 三倉 git 狀態
 6. 已知問題
 
@@ -247,7 +247,7 @@ EOF
 **正確做法**：用 `scripts/briefing_collect.sh`（已內建解析），輸出 < 3KB、全部係可讀摘要。
 
 ⚠️ 檢查 cron 狀態必須用 exec 執行 `openclaw cron list --json` 或 `crontab -l`，**絕對唔好用 cron tool**（isolated session 有 scoping，會誤判其他 jobs 消失）。
-⚠️ 以下係 system cron（crontab -l），唔會出現喺 OpenClaw cron list：記憶備份 08:00/20:00、Volume 5/6 Dropbox 11:00、Volume 7 11:30、財經 10:00/16:00、AQHI 10:00/16:00、新聞備份 10:10/16:10、cron-guardian 09:30/21:30、Dropbox token 續期每 3 小時、OpenClaw 版本檢查 11:00、自動記憶 23:00 —— 見到佢哋喺 crontab 就係正常，**唔係消失**！
+⚠️ 以下係 system cron（crontab -l），唔會出現喺 OpenClaw cron list：記憶備份 08:00/20:00、Volume 5/6 Dropbox 11:00、Volume 8 12:00（V7 已完成、V4 已退役）、財經 10:00/16:00、AQHI 10:00/16:00、新聞備份 10:10/16:10、cron-guardian 09:30/21:30、Dropbox token 續期每 3 小時、OpenClaw 版本檢查 11:00、自動記憶 23:00 —— 見到佢哋喺 crontab 就係正常，**唔係消失**！
 - 2026-11-01 起 system cron 簡報（send-briefing.sh）已退役，天氣 digest 併入早上/傍晚簡報；**唔好再報告「雙軌簡報」問題**
 
 ⚠️ 執行方式（2026-11-11 修正）：code mode 入面只有直接注入嘅全域，exec 要寫 exec({command: ...}) 或用 shell 腳本；**唔好寫 tools.exec(...)**（會 ReferenceError，令成個 run 白撞到 LLM idle timeout）。
@@ -280,10 +280,10 @@ EOF
 📋 執行步驟（**只做 1-2 次 exec**，所有外部指令加 `timeout 20` 保護）：
 1. 一次 exec 執行 `bash scripts/briefing_collect.sh` → stdout 係**已解析好嘅可讀摘要**
    （網站 HTTP／磁碟／記憶體／uptime／cron 一行一 job 摘要／system cron 行數／
-   Dropbox V5/V6/V7 最後批次／三倉 git／線上 vs 本地章節數）。約 8 秒，輸出 < 3KB。
+   Dropbox V5/V6/V8 最後批次／三倉 git／線上 vs 本地章節數）。約 8 秒，輸出 < 3KB。
 2. 從上面輸出整理成報告 —— **只准寫可讀文字，唔准貼任何 raw 輸出**（見下面禁令）。
 3. 如需額外細節，最多再讀 1-2 個檔案。
-4. 檢查 Dropbox state：.dropbox-sync/volume5_state.json、volume6_state.json、volume7_state.json vs assets/chapters-data.json 章節數。分歧 → 自動修復並 git commit。
+4. 檢查 Dropbox state：.dropbox-sync/volume5_state.json、volume6_state.json、volume8_state.json vs assets/chapters-data.json 章節數。分歧 → 自動修復並 git commit。
 5. 有 consecutiveErrors>0 → 報告根因；可用 openclaw cron edit 調整（timeout-seconds 或精簡 message）。
 6. git 未推送 commit → 自動 git push。
 
@@ -291,7 +291,7 @@ EOF
 1. 今日總結：今日完成嘅更新（章節／新聞／市場數據／CI 狀態）
 2. 網站狀態（HTTP）
 3. 系統健康（磁碟／記憶體／uptime）
-4. Dropbox V5/V6/7 今日批次
+4. Dropbox V5/V6/8 今日批次
 5. 三倉 git 狀態
 6. 今日已知問題 + 明日待辦
 
@@ -312,7 +312,7 @@ EOF
 **正確做法**：用 `scripts/briefing_collect.sh`（已內建解析），輸出 < 3KB、全部係可讀摘要。
 
 ⚠️ 檢查 cron 狀態必須用 exec 執行 `openclaw cron list --json` 或 `crontab -l`，**絕對唔好用 cron tool**（isolated session 有 scoping，會誤判其他 jobs 消失）。
-⚠️ 以下係 system cron（crontab -l），唔會出現喺 OpenClaw cron list：記憶備份 08:00/20:00、Volume 5/6 Dropbox 11:00、Volume 7 11:30、財經 10:00/16:00、AQHI 10:00/16:00、新聞備份 10:10/16:10、cron-guardian 09:30/21:30、Dropbox token 續期每 3 小時、OpenClaw 版本檢查 11:00、自動記憶 23:00 —— 見到佢哋喺 crontab 就係正常，**唔係消失**！
+⚠️ 以下係 system cron（crontab -l），唔會出現喺 OpenClaw cron list：記憶備份 08:00/20:00、Volume 5/6 Dropbox 11:00、Volume 8 12:00（V7 已完成、V4 已退役）、財經 10:00/16:00、AQHI 10:00/16:00、新聞備份 10:10/16:10、cron-guardian 09:30/21:30、Dropbox token 續期每 3 小時、OpenClaw 版本檢查 11:00、自動記憶 23:00 —— 見到佢哋喺 crontab 就係正常，**唔係消失**！
 - 2026-11-01 起 system cron 簡報（send-briefing.sh）已退役，天氣 digest 併入早上/傍晚簡報；**唔好再報告「雙軌簡報」問題**
 
 ⚠️ 執行方式（2026-11-11 修正）：code mode 入面只有直接注入嘅全域，exec 要寫 exec({command: ...}) 或用 shell 腳本；**唔好寫 tools.exec(...)**（會 ReferenceError，令成個 run 白撞到 LLM idle timeout）。

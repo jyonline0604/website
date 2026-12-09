@@ -31,8 +31,8 @@ else
   openclaw cron list 2>/dev/null | grep -E '早上簡報|中午簡報|傍晚簡報|每日健康報告|Audio Sync|Version Check' | cut -c1-110 | head -8
 fi
 echo
-echo '📦 Dropbox（Volume 5/6/7；Volume 4 已退役唔准執行）：'
-for v in 5 6 7; do
+echo '📦 Dropbox（Volume 5/6/8 進行中；V4 已退役、V7 已完成唔准執行）：'
+for v in 5 6 8; do
   if [ -f ".dropbox-sync/volume${v}_state.json" ]; then
     python3 -c "import json;d=json.load(open('.dropbox-sync/volume${v}_state.json'));lb=d.get('last_batch') or {};print('  Volume $v — 最後批次 CH%s-CH%s（%s）%s' % (lb.get('ch_start'), lb.get('ch_end'), (lb.get('time') or '')[:16], '⚠️' if lb.get('note')=='auto-reconciled' else ''))" 2>/dev/null || echo "  Volume $v — state 讀取失敗"
   fi
@@ -68,7 +68,7 @@ for r in "$WS" /home/openclaw/Second-brain /home/openclaw/Max-backup; do
 done
 [ "$_GIT_BAD" -gt 0 ] && { _STATUS=WARN; _GIT=⚠️; }
 _DBA_BAD=0
-for v in 5 6 7; do
+for v in 5 6 8; do
   [ -f ".dropbox-sync/volume${v}_state.json" ] || _DBA_BAD=$(( _DBA_BAD + 1 ))
 done
 [ "$_DBA_BAD" -gt 0 ] && { _STATUS=WARN; _DBA=⚠️; }

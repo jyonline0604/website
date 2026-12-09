@@ -1988,3 +1988,11 @@ rebuild_job "中午簡報 12:55"
 ## 2026-12-07 更新（4）
 - **新增事實（零交付有第二種型態：`st=ok` 但 `del=not-started`）**：2026-12-09 08:15 早上簡報 receipt `st=ok / del=not-started`、`error_text=None` —— 模型跑完但**最終回覆被 runtime 判為 silent**（空／只有狀態字串）而 suppress 咗 announce，receipt 完全冇 error 訊息。**教訓：見到 `del=not-started` 就當零交付，唔可以因為 `st=ok`／`err=None` 就當正常** —— 呢種型態唔會喺 cron errs 顯示（errs 合計 0），只有 receipt `delivery_attempt_state` 先睇得出。watchdog 正常捉到並補送（08:35:52 Telegram 出站確認），`BRIEF_LABEL` 修復同時實測生效（補送標題正確顯示「早上簡報」）。<!-- project: github.com/jyonline0604/website -->
 - **新增事實（watchdog 補送延遲 = 排程粒度 vs 簡報執行時間）**：watchdog 排程 `0 13,43`，08:13 嗰輪跑喺 08:15 簡報**完成之前**（簡報 08:20:35 先完）→ receipt 未 finish，watchdog 判「仲喺度跑」而跳過 → 要等 08:43 先補，延遲約 23 分鐘。**手動 `openclaw cron run 383d2f1f` 可即刻補送**（實測 08:35 送達）。**待優化：watchdog 排程加密（例如 `*/10`）縮短補送窗口。**<!-- project: github.com/jyonline0604/website -->
+
+---
+
+## 2026-12-07 更新
+- **新增事實（exit code 唔可以有多過一個 `return 0` 語義）**：2026-12-06 為咗修「crash 當成功」而加嘅 `if _n == 0: sys.exit(1)`，撞到 `process_batch()` 嘅 `return 0` **同時代表三種語義**（① 所有章節已處理 ② 已達每日上限 ③ 批次跑完但 0 章成功）→ ①②明明係成功卻被當失敗 → **V7 做晒所有章節之後每輪都報「❌ 同步失敗（exit=1）」** → wrapper 印錯訊息 → 中午／傍晚簡報同每日健康報告每日誤報「Dropbox ⚠️ 需手動跟進」（2026-12-09 11:30 實例）。**修法**：改用 tuple 帶明確 reason（`return 0, "all_done"` / `return 0, "daily_limit"` / `return success_count, "batch"`），只有真失敗先 exit 1。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（審計同步完整性要由 authoritative source 開始）**：查「某卷有冇漏章」**唔可以只睇 state 檔** —— 直接 `scan_dropbox_volume7()` 掃 Dropbox 係 authoritative。2026-12-09 審計 V7：Dropbox 有 **282 個檔案（CH1741-CH2030，282 個唯一 ch_num）**，三方比對（Dropbox / 本地 `chapter-*.html` / `assets/chapters-data.json` / `synced_to_site`）→ **282/282 全部已上網、全部已入 index、零缺失**；而 state 入面嘅 `processed` 編號 gap（2012→2015）只係 **12-06 批次中途 crash 前已生成 HTML、但 state 冇 save** 嘅歷史遺留 → **內容無損失**（CH2013/2014 HTML/index/synced 全部齊）。**教訓**：state 嘅 gap ≠ 內容缺失，要用三方比對確認。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（分清「源頭缺檔」同「同步漏章」）**：V7 嘅 **CH2000-2007 唔係漏傳，而係 Dropbox 源頭就冇呢 8 個檔**（檔名由「第一千九百九十九章 金色之門」直接跳去「第二千零八章 永恆之門」，Dropbox 內部 gap 只有 1999→2008）。兩者處理方式完全唔同：源頭缺檔要問作者／用戶補源檔；同步漏章要重跑同步。審計報告要講明係邊一種。<!-- project: github.com/jyonline0604/website -->
+- **通用教訓**：**「失敗」提示一定要問清楚係邊個層面失敗**，唔好見到 ⚠️ 就當真故障；亦唔好見到「已完成」就當冇問題 —— 今次就係「真實冇漏章，但口徑 bug 製造咗每日假警報」。健康報告報 ⚠️ 時要分辨「真故障」同「口徑 bug」。<!-- project: github.com/jyonline0604/website -->

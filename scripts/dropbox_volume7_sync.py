@@ -142,7 +142,11 @@ S2T_MAP = {
 # 中文數字轉阿拉伯數字
 CN_NUM_MAP = {
     '零': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9,
-    '十': 10, '百': 100, '千': 1000, '萬': 10000
+    '十': 10, '百': 100, '千': 1000, '萬': 10000,
+    # 2026-12-09 修復：中文數字有兩種寫法——「二千」同「兩千」（第兩千章 = 第2000章）。
+    # 原本冇『兩』→ cn_to_arabic('兩千') 會當成未知字跳過 → 2000（應為 2000）。
+    # V7 實測：CH2000-2007 嘅 8 個檔名用『第兩千…章』→ 全部被 parse 漏掉。
+    '兩': 2,
 }
 
 S2T = str.maketrans(S2T_MAP)
@@ -332,7 +336,7 @@ def scan_dropbox_volume7():
             continue
         
         # 解析章節號：第五百零一章 踏入西域.txt
-        m = re.match(r'第([零一二三四五六七八九十百千萬\d]+)章\s+(.+)\.txt', entry.name)
+        m = re.match(r'第([零一二三四五六七八九十百千萬兩\d]+)章\s+(.+)\.txt', entry.name)
         if not m:
             continue
         
@@ -370,17 +374,30 @@ def extract_title_from_content(content):
     for line in lines[:5]:
         line = line.strip()
         # 支持格式：第X章 · 標題
-        m = re.match(r'第([零一二三四五六七八九十百千萬\d]+)章\s*[·:：]\s*(.+)', line)
+        m = re.match(r'第([零一二三四五六七八九十百千萬兩\d]+)章\s*[·:：]\s*(.+)', line)
         if m:
             return cn_to_arabic(m.group(1)), m.group(2).strip()
         # 也支持：第五百零一章 踏入西域
-        m = re.match(r'第([零一二三四五六七八九十百千萬\d]+)章\s+(.+)', line)
+        m = re.match(r'第([零一二三四五六七八九十百千萬兩\d]+)章\s+(.+)', line)
         if m:
             # 確保第二行真的是標題，不是副標
             title = m.group(2).strip()
             # 排除「第一卷」這樣的卷名
             if not title.startswith(('第', '一', '二', '三', '四', '五')):
                 return cn_to_arabic(m.group(1)), title
+    return None, None
+
+
+def title_from_filename(filename):
+    """2026-12-09：從檔名提取標題，作為 extract_title_from_content 嘅 fallback。
+
+    背景：實測 CH2000-2007 嘅 txt 有 UTF-8 BOM + 「第兩千章」寫法，令
+    extract_title_from_content 完全 match 唔到 → 標題變 None → 頁面 title 變
+    「第2000章 · None」。呢個 function 保證「檔名有標題就一定攞得到標題」。
+    """
+    m = re.match(r'第([零一二三四五六七八九十百千萬兩\d]+)章\s+(.+)\.txt$', filename)
+    if m:
+        return cn_to_arabic(m.group(1)), m.group(2).strip()
     return None, None
 
 def read_chapter_text(filepath):
@@ -395,11 +412,13 @@ def read_chapter_text(filepath):
     raw = open(filepath, 'rb').read()
     for enc in ('utf-8', 'gb18030', 'gbk', 'big5'):
         try:
-            return raw.decode(enc)
+            # 2026-12-09 修復：去掉 UTF-8 BOM（\ufeff）—— 有 BOM 時第一行會變成
+            # '\ufeff第X章 標題'，正則完全 match 唔到 → 標題變 None（實測 CH2000 等 6 章）
+            return raw.decode(enc).lstrip('\ufeff')
         except UnicodeDecodeError:
             continue
     # 全部都解唔到 → 用 latin-1 + replace 保住內容（總好過成個 batch 死機）
-    return raw.decode('utf-8', errors='replace')
+    return raw.decode('utf-8', errors='replace').lstrip('\ufeff')
 
 
 def preprocess_content(filepath):
@@ -795,6 +814,14 @@ def process_batch():
             if extracted_num:
                 ch_num = extracted_num
                 title = extracted_title
+            elif not title or title == 'None':
+                # 2026-12-09：內容解析失敗（曾因 UTF-8 BOM / 「兩千」寫法）→ 用檔名 fallback，
+                # 唔好生成「第2000章 · None」咁嘅頁面
+                fn_num, fn_title = title_from_filename(file_info['filename'])
+                if fn_num:
+                    ch_num = fn_num
+                    title = fn_title
+                    log(f"  ↷ 內容標題解析失敗，改用檔名標題: 第{ch_num}章 · {title}")
             
             log(f"  📋 內容: 第{ch_num}章 · {title}")
             

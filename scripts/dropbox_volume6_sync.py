@@ -139,7 +139,11 @@ S2T_MAP = {
 # 中文數字轉阿拉伯數字
 CN_NUM_MAP = {
     '零': 0, '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9,
-    '十': 10, '百': 100, '千': 1000, '萬': 10000
+    '十': 10, '百': 100, '千': 1000, '萬': 10000,
+    # 2026-12-09 修復：中文數字有兩種寫法——「二千」同「兩千」（第兩千章 = 第2000章）。
+    # 原本冇『兩』→ cn_to_arabic('兩千') 會當成未知字跳過 → 2000（應為 2000）。
+    # V7 實測：CH2000-2007 嘅 8 個檔名用『第兩千…章』→ 全部被 parse 漏掉。
+    '兩': 2,
 }
 
 S2T = str.maketrans(S2T_MAP)
@@ -304,7 +308,7 @@ def scan_dropbox_volume4():
             continue
         
         # 解析章節號：第五百零一章 踏入西域.txt
-        m = re.match(r'第([零一二三四五六七八九十百千萬\d]+)章\s+(.+)\.txt', entry.name)
+        m = re.match(r'第([零一二三四五六七八九十百千萬兩\d]+)章\s+(.+)\.txt', entry.name)
         if not m:
             continue
         
@@ -342,11 +346,11 @@ def extract_title_from_content(content):
     for line in lines[:5]:
         line = line.strip()
         # 支持格式：第X章 · 標題
-        m = re.match(r'第([零一二三四五六七八九十百千萬\d]+)章\s*[·:：]\s*(.+)', line)
+        m = re.match(r'第([零一二三四五六七八九十百千萬兩\d]+)章\s*[·:：]\s*(.+)', line)
         if m:
             return cn_to_arabic(m.group(1)), m.group(2).strip()
         # 也支持：第五百零一章 踏入西域
-        m = re.match(r'第([零一二三四五六七八九十百千萬\d]+)章\s+(.+)', line)
+        m = re.match(r'第([零一二三四五六七八九十百千萬兩\d]+)章\s+(.+)', line)
         if m:
             # 確保第二行真的是標題，不是副標
             title = m.group(2).strip()
@@ -362,7 +366,9 @@ def preprocess_content(filepath):
     2. 提取標題信息
     3. 返回標準化的內容
     """
-    with open(filepath, 'r', encoding='utf-8') as f:
+    # 2026-12-09 修復：utf-8-sig 會自動去掉 UTF-8 BOM（\ufeff）—— 有 BOM 時
+    # 第一行會變成 '\ufeff第X章 標題'，正則完全 match 唔到 → 標題變 None（實測 CH2000 等 6 章）
+    with open(filepath, 'r', encoding='utf-8-sig') as f:
         content = f.read()
     
     # 檢查簡體字

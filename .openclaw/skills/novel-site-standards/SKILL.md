@@ -1982,3 +1982,9 @@ rebuild_job "中午簡報 12:55"
 - **新增事實（watchdog 手動跑會誤寫去重 state key）**：手動 `bash scripts/briefing_delivery_watchdog.sh` 做診斷 → 腳本**照樣寫入** `state/briefing_watchdog_state.json` → 真正排程輪會以為「已補送過」而靜默跳過（08:34 診斷 → 09:04 輪 `del=not-started` 靜默零補送）。**修法**：診斷跑完必須清走嗰條 key（本次已清，09:08 輪成功補送）。**教訓：手動跑 watchdog ≠ 已派送；診斷用 `WD_STATE_DB` 指向副本 DB 避免污染真實去重 state。**<!-- project: github.com/jyonline0604/website -->
 - **新增事實（fallback 標題唔可以硬編碼）**：`scripts/midday_briefing_fallback.sh` 原本硬印「**中午簡報 · <時間>**」→ 早上／傍晚零交付補送會錯標時段（今次 09:09 補送內容係晨間簡報但標題寫「中午簡報」）。**修法**：標題改用 `${BRIEF_LABEL:-中午簡報}`，由 watchdog 由 job 名推導（`早上簡報`／`中午簡報`／`傍晚簡報`）再 export。**實測**：零交付路徑 → 標題「早上簡報」；「時段錯過」路徑 → 標題「早上簡報」；重跑去重 0 出行；真 DB 現況 0 出行。<!-- project: github.com/jyonline0604/website -->
 - **第三次朝早主機重開機**：2026-12-08 09:01:26（`uptime -s`），連同 12-06 07:34、12-07 08:34（間隔唔規律）。**實測後果**：watchdog 08:43 輪錯過 → 零交付補送窗口延後約 26 分鐘（仍補到，但延遲）。<!-- project: github.com/jyonline0604/website -->
+
+---
+
+## 2026-12-07 更新（4）
+- **新增事實（零交付有第二種型態：`st=ok` 但 `del=not-started`）**：2026-12-09 08:15 早上簡報 receipt `st=ok / del=not-started`、`error_text=None` —— 模型跑完但**最終回覆被 runtime 判為 silent**（空／只有狀態字串）而 suppress 咗 announce，receipt 完全冇 error 訊息。**教訓：見到 `del=not-started` 就當零交付，唔可以因為 `st=ok`／`err=None` 就當正常** —— 呢種型態唔會喺 cron errs 顯示（errs 合計 0），只有 receipt `delivery_attempt_state` 先睇得出。watchdog 正常捉到並補送（08:35:52 Telegram 出站確認），`BRIEF_LABEL` 修復同時實測生效（補送標題正確顯示「早上簡報」）。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（watchdog 補送延遲 = 排程粒度 vs 簡報執行時間）**：watchdog 排程 `0 13,43`，08:13 嗰輪跑喺 08:15 簡報**完成之前**（簡報 08:20:35 先完）→ receipt 未 finish，watchdog 判「仲喺度跑」而跳過 → 要等 08:43 先補，延遲約 23 分鐘。**手動 `openclaw cron run 383d2f1f` 可即刻補送**（實測 08:35 送達）。**待優化：watchdog 排程加密（例如 `*/10`）縮短補送窗口。**<!-- project: github.com/jyonline0604/website -->

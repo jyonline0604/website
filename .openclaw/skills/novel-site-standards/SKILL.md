@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.219
+version: 2.9.220
 ---
 
 >
@@ -1859,3 +1859,11 @@ rebuild_job "中午簡報 12:55"
 - **新增事實（審計同步完整性要由 authoritative source 開始）**：查「某卷有冇漏章」**唔可以只睇 state 檔** —— 直接 `scan_dropbox_volume7()` 掃 Dropbox 係 authoritative。2026-12-09 審計 V7：Dropbox 有 **282 個檔案（CH1741-CH2030，282 個唯一 ch_num）**，三方比對（Dropbox / 本地 `chapter-*.html` / `assets/chapters-data.json` / `synced_to_site`）→ **282/282 全部已上網、全部已入 index、零缺失**；而 state 入面嘅 `processed` 編號 gap（2012→2015）只係 **12-06 批次中途 crash 前已生成 HTML、但 state 冇 save** 嘅歷史遺留 → **內容無損失**（CH2013/2014 HTML/index/synced 全部齊）。**教訓**：state 嘅 gap ≠ 內容缺失，要用三方比對確認。<!-- project: github.com/jyonline0604/website -->
 - **新增事實（分清「源頭缺檔」同「同步漏章」）**：V7 嘅 **CH2000-2007 唔係漏傳，而係 Dropbox 源頭就冇呢 8 個檔**（檔名由「第一千九百九十九章 金色之門」直接跳去「第二千零八章 永恆之門」，Dropbox 內部 gap 只有 1999→2008）。兩者處理方式完全唔同：源頭缺檔要問作者／用戶補源檔；同步漏章要重跑同步。審計報告要講明係邊一種。<!-- project: github.com/jyonline0604/website -->
 - **通用教訓**：**「失敗」提示一定要問清楚係邊個層面失敗**，唔好見到 ⚠️ 就當真故障；亦唔好見到「已完成」就當冇問題 —— 今次就係「真實冇漏章，但口徑 bug 製造咗每日假警報」。健康報告報 ⚠️ 時要分辨「真故障」同「口徑 bug」。<!-- project: github.com/jyonline0604/website -->
+
+---
+
+## 2026-12-07 更新（2）
+- **新增事實（中文數字有異體字：「二千」同「兩千」）**：Dropbox 章節檔名用**「第兩千章」「第兩千零一章」**（係「兩」唔係「二」）時，`re.match(r'第([零一二三四五六七八九十百千萬\d]+)章...')` **完全 match 唔到** → 檔案被 `continue` 靜靜跳過 → **永遠唔會上傳**。而且 `CN_NUM_MAP` 冇 `'兩': 2` → 即使正則 match 到，`cn_to_arabic('兩千')` 都會得 1000（應為 2000）。**2026-12-09 實測：V7 CH2000-2007 八章因此從來冇上過網**。**修法**：正則字元集加「兩」（各 script 3 處）、`CN_NUM_MAP` 加 `'兩': 2`（V2/V3/V5/V6/V7 五個 sync script 一併修）。**教訓**：任何解析中文數字嘅正則／映射表都必須覆蓋異體字（兩／廿／卅），唔可以只諗「標準」寫法。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（UTF-8 BOM 會令標題解析失敗）**：實測 CH2000 嘅 txt 有 BOM（`\xef\xbb\xbf`）→ 解碼後第一行係 `'\ufeff第兩千章 永恆回眸'` → `extract_title_from_content` 完全 match 唔到 → **標題變 None** → 頁面 title 變「第2000章 · None」。**修法**：讀檔用 `encoding='utf-8-sig'`（自動去 BOM）或解碼後 `.lstrip('\ufeff')`；另加 `title_from_filename()` fallback（保證檔名有標題就一定攞得到）。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（`continue` 靜靜跳過係最陰險嘅失敗模式）**：parse 失敗嘅檔案被跳過 → log 完全唔報錯 → 狀態表淨係顯示「數量少咗」，唔會話「有檔案漏咗」。今次就係咁：Dropbox 有 290 個 .txt，scan 只回傳 282 個，我由 state 推斷成「源頭冇嗰 8 個」，**大肥喵俾咗 folder 截圖先推翻到**。**修法**：掃描時一定要統計「parse 失敗」數量並主動 alarm（`⚠️ parse 失敗 N 個：<檔名>`），唔好靜靜 skip。**審計時嘅 authoritative source 係原始檔案列表，唔係推斷**。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（重建 index 有風險，唔好掃 HTML 抽標題覆蓋）**：2026-12-09 我第一次用「掃本地 HTML 抽 `<title>`」重建 `assets/chapters-data.json`，令 **79 個舊章標題變空**；正確做法係 `git show HEAD:assets/chapters-data.json` **還原原本有標題嘅版本**再增量加入新章。<!-- project: github.com/jyonline0604/website -->

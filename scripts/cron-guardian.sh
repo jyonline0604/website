@@ -409,7 +409,10 @@ SYSTEM_TASKS=(
     # crontab 已註釋，guardian 唔會加返（照 Volume 4 退役做法）。
     "dropbox-volume5-daily-sync.sh"
     "dropbox-volume6-daily-sync.sh"
-    "dropbox-volume7-daily-sync.sh"
+    # 2026-12-09 大肥喵指令：第七卷已完成（CH1741-CH2030 全部上網），停止 V7 每日同步排程。
+    # dropbox-volume7-daily-sync.sh **唔喺守護名單**：crontab 註釋咗係正確狀態，唔好自動加返。
+    # V7 script 保留做完整性審計 / 必要時重跑。
+    "dropbox-volume8-daily-sync.sh"
     "update_finance.sh"
     "update_finance_news.sh"
     "update_aqhi.sh"
@@ -425,7 +428,7 @@ SYSTEM_TASKS=(
 declare -A DROPBOX_CRON=(
     ["dropbox-volume5-daily-sync.sh"]="0 11 * * * cd /home/openclaw/.openclaw/workspace && bash scripts/dropbox-volume5-daily-sync.sh >> /home/openclaw/.openclaw/workspace/logs/dropbox-volume5-sync.log 2>&1"
     ["dropbox-volume6-daily-sync.sh"]="0 11 * * * cd /home/openclaw/.openclaw/workspace && bash scripts/dropbox-volume6-daily-sync.sh >> /home/openclaw/.openclaw/workspace/logs/dropbox-volume6-sync.log 2>&1"
-    ["dropbox-volume7-daily-sync.sh"]="30 11 * * * cd /home/openclaw/.openclaw/workspace && bash scripts/dropbox-volume7-daily-sync.sh >> /home/openclaw/.openclaw/workspace/logs/dropbox-volume7-sync.log 2>&1"
+    ["dropbox-volume8-daily-sync.sh"]="0 12 * * * cd /home/openclaw/.openclaw/workspace && bash scripts/dropbox-volume8-daily-sync.sh >> /home/openclaw/.openclaw/workspace/logs/dropbox-volume8-sync.log 2>&1"
 )
 for TASK in "${SYSTEM_TASKS[@]}"; do
     # 只睇未註釋嘅行（grep -v '^[[:space:]]*#'），註釋咗嘅等於缺失

@@ -738,8 +738,14 @@ def process_batch():
     log(f"   未處理: {len(unprocessed)} 個")
     
     if not unprocessed:
+        # 2026-12-09 修正：呢個 return 語義係「已全部處理，冇嘢要做」= 成功，
+        # 但之前同「批次跑完但 0 章成功」一齊 return 0 → __main__ 見到 _n==0
+        # 就 sys.exit(1) → 明明做晒所有章節，wrapper 照報「❌ 同步失敗」，
+        # 令簡報/health report 誤報 Dropbox ⚠️（2026-12-09 11:30 就係咁）。
+        # 改用明確狀態碼：STATUS_ALL_DONE=0（成功）／STATUS_NOOP=0（成功但冇嘢做）
+        #                  STATUS_FAILED=-1（真係失敗）
         log("✅ 所有章節都已處理！")
-        return 0
+        return 0, "all_done"
     
     # 防重複：目標章節 HTML 已存在就跳過（唔會重複生成／重複上傳）
     unprocessed = [f for f in unprocessed if f['ch_num'] not in existing]
@@ -751,7 +757,7 @@ def process_batch():
     today_count = load_daily_count()
     if today_count >= DAILY_CHAPTER_LIMIT:
         log(f"⛔ 今日已上傳 {today_count}/{DAILY_CHAPTER_LIMIT} 章，達到每日上限，跳過本次")
-        return 0
+        return 0, "daily_limit"
     remaining_today = DAILY_CHAPTER_LIMIT - today_count
     batch_size = min(CHAPTERS_PER_BATCH, remaining_today)
     log(f"📊 今日已上傳 {today_count} 章，本次最多再上傳 {batch_size} 章")
@@ -911,13 +917,23 @@ print(f"✅ chapters-data.json: {len(chapters)}章")
         log(f"   CH{ch_start}-CH{ch_end} 已添加到網站")
     log(f"{'=' * 50}")
     
-    return success_count
+    return success_count, "batch"
 
 
 if __name__ == '__main__':
     # 2026-12-06：如果一個章都冇成功，就用非零 exit code，唔好再靜靜地
     # 「成功」退出（之前 crash 之後 wrapper 照印「✅ 同步完成」，令人以為同步咗）。
-    _n = process_batch()
-    if _n == 0:
+    # 2026-12-09 修正：區分「冇嘢做（成功）」同「批次失敗」。
+    #   之前兩者都 return 0 → 「全部章節已處理」都被當成失敗 → 假警報。
+    _res = process_batch()
+    if isinstance(_res, tuple):
+        _n, _why = _res
+    else:
+        _n, _why = _res, "batch"
+    if _n == 0 and _why not in ("all_done", "daily_limit"):
         print("⚠️ 今次批次冇成功上傳任何章節")
         sys.exit(1)
+    if _why == "all_done":
+        print("ℹ️ 所有章節已處理，冇新章節需要上傳（正常狀態）")
+    elif _why == "daily_limit":
+        print("ℹ️ 今日已達每日上傳上限，正常跳過")

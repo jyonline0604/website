@@ -326,6 +326,12 @@ def scan_dropbox_volume7():
     result = dbx.files_list_folder(DROPBOX_BASE)
     
     files = []
+    # 2026-12-09 修復：parse 失敗嘅檔案唔可以靜靜 skip。
+    # 背景：CH2000-2007 嘅檔名用「第兩千章」（「兩」唔係「二」）→ 正則 match 唔到 →
+    # 8 個檔被 continue 跳過 → 永遠唔會上傳，而且 log 完全唔報錯，
+    # 狀態表淨係顯示「數量少咗」，唔會話「有檔案漏咗」→ 極度隱蔽。
+    # 依家 parse 失敗會全部列出 + 報警。
+    parse_failed = []
     for entry in result.entries:
         if not isinstance(entry, dropbox.files.FileMetadata):
             continue
@@ -338,6 +344,7 @@ def scan_dropbox_volume7():
         # 解析章節號：第五百零一章 踏入西域.txt
         m = re.match(r'第([零一二三四五六七八九十百千萬兩\d]+)章\s+(.+)\.txt', entry.name)
         if not m:
+            parse_failed.append(entry.name)
             continue
         
         ch_num = cn_to_arabic(m.group(1))
@@ -351,6 +358,12 @@ def scan_dropbox_volume7():
             'id': entry.id,
             'modified': str(entry.server_modified)
         })
+    
+    if parse_failed:
+        log(f"  ⚠️ 有 {len(parse_failed)} 個 .txt 檔名解析唔到（已跳過，唔會上傳）:")
+        for fn in parse_failed[:10]:
+            log(f"     - {fn}")
+        log(f"  ❗ 呢啲章節永遠唔會上傳，請檢查檔名格式（中文數字寫法／前綴）")
     
     files.sort(key=lambda x: x['ch_num'])
     return files

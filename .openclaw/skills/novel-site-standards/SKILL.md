@@ -1,7 +1,7 @@
 ---
 name: novel-site-standards
 description: 小說網站維護、章節更新、HTML修復、推送GitHub前必讀。規範章節標題唯一、日期合理、導航統一、結構驗證等標準流程。
-version: 2.9.220
+version: 2.9.221
 ---
 
 >
@@ -1867,3 +1867,10 @@ rebuild_job "中午簡報 12:55"
 - **新增事實（UTF-8 BOM 會令標題解析失敗）**：實測 CH2000 嘅 txt 有 BOM（`\xef\xbb\xbf`）→ 解碼後第一行係 `'\ufeff第兩千章 永恆回眸'` → `extract_title_from_content` 完全 match 唔到 → **標題變 None** → 頁面 title 變「第2000章 · None」。**修法**：讀檔用 `encoding='utf-8-sig'`（自動去 BOM）或解碼後 `.lstrip('\ufeff')`；另加 `title_from_filename()` fallback（保證檔名有標題就一定攞得到）。<!-- project: github.com/jyonline0604/website -->
 - **新增事實（`continue` 靜靜跳過係最陰險嘅失敗模式）**：parse 失敗嘅檔案被跳過 → log 完全唔報錯 → 狀態表淨係顯示「數量少咗」，唔會話「有檔案漏咗」。今次就係咁：Dropbox 有 290 個 .txt，scan 只回傳 282 個，我由 state 推斷成「源頭冇嗰 8 個」，**大肥喵俾咗 folder 截圖先推翻到**。**修法**：掃描時一定要統計「parse 失敗」數量並主動 alarm（`⚠️ parse 失敗 N 個：<檔名>`），唔好靜靜 skip。**審計時嘅 authoritative source 係原始檔案列表，唔係推斷**。<!-- project: github.com/jyonline0604/website -->
 - **新增事實（重建 index 有風險，唔好掃 HTML 抽標題覆蓋）**：2026-12-09 我第一次用「掃本地 HTML 抽 `<title>`」重建 `assets/chapters-data.json`，令 **79 個舊章標題變空**；正確做法係 `git show HEAD:assets/chapters-data.json` **還原原本有標題嘅版本**再增量加入新章。<!-- project: github.com/jyonline0604/website -->
+
+---
+
+## 2026-12-09 更新（3）
+- **新增事實（開新卷標準程序）**：第七卷完成（CH1741-CH2030）→ 第八卷（CH2031-CH2330，300 章）於 2026-12-09 建立。**必做四步**：① **先掃源頭核實**（`/萬古塵埃/第八卷` → 300 個 .txt、CH2031-CH2330、唯一 ch_num、零 gap、最低章 CH2031 完美接續 V7 尾章 CH2030）—— 唔可以假設「上一卷完咗新卷格式就一樣」；② **新 script 由最新修訂版複製**（V7 已繼承 12-06 encoding 修復、12-09 exit code 歧義修復、「兩」+BOM 修復），由舊版複製就係抄埋已知 bug；改 `STATE_FILE`／`DROPBOX_BASE`／`V*_START_CHAPTER`／`DAILY_COUNT_FILE`／function 名，並**逐處檢查有冇舊卷字串殘留**（本次用 blanket replace 令註釋寫錯「第八卷結束」，已修正）；③ **cron 退役要同步改 guardian 模板**（V7 移出 `SYSTEM_TASKS` + `DROPBOX_CRON` 表、V8 加入）—— 否則 guardian 會自動加返 V7；④ **首次上線手動實跑一次**，唔好淨等排程（咁即刻驗證常量、state、index 重建、git push 全鏈路）。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（V8 首次實跑 6/6 成功）**：2026-12-09 18:26 實跑 → CH2031-CH2036（星海初航／星辰之歌／光音之都／天籟盛會／萬法殊途／告別光音）HTML 驗證通過、prev/next 連結正確、`chapters-data.json` 2036 條零空標題、連結檢查通過、git push 成功、線上 2036 章。**排程** `0 12 * * *`（V5/V6 11:00、V7 11:30 之後，避開 token 刷新同 git push 競態）；**每日 6 章硬上限 + state/daily-count 防重複**。<!-- project: github.com/jyonline0604/website -->
+- **新增事實（同步支援新卷要改嘅地方）**：`scripts/briefing_collect.sh` 同 `scripts/midday_briefing_fallback.sh` 嘅 Dropbox loop（`for v in 5 6 7` → `5 6 8`）、三個簡報 cron job 嘅 message（state 檔清單、章節檢查項、報告項、system cron 清單）、`cron-guardian.sh` 內嵌嘅 job message heredoc（**改 live job 必須同步改模板，並用程式驗證 template == live message 完全一致**）。<!-- project: github.com/jyonline0604/website -->
